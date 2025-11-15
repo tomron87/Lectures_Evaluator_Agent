@@ -38,8 +38,8 @@ def summary_node(state: EvaluationState) -> Dict[str, Any]:
         return {"error": error}
 
     try:
-        # Initialize LLM client
-        llm_client = LLMClient()
+        # Initialize LLM client with state for token tracking
+        llm_client = LLMClient(state=state)
 
         logger.info(f"Evaluating presentation as a whole ({len(slides)} slides)...")
 

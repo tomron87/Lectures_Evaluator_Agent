@@ -95,6 +95,11 @@ def run_evaluation(pptx_path: str, output_path: str | None = None) -> Dict[str, 
         "overall_summary": None,
         "report_markdown": None,
         "report_file_path": None,
+        "total_input_tokens": 0,
+        "total_output_tokens": 0,
+        "total_tokens": 0,
+        "llm_provider": None,
+        "llm_model": None,
         "error": None,
     }
 
@@ -115,6 +120,11 @@ def run_evaluation(pptx_path: str, output_path: str | None = None) -> Dict[str, 
         logger.info("=" * 80)
         logger.info(f"Evaluated {len(final_state.get('slides', []))} slides")
         logger.info(f"Report saved to: {final_state.get('report_file_path')}")
+        logger.info("")
+        logger.info("Token Usage Summary:")
+        logger.info(f"  Input tokens:  {final_state.get('total_input_tokens', 0):,}")
+        logger.info(f"  Output tokens: {final_state.get('total_output_tokens', 0):,}")
+        logger.info(f"  Total tokens:  {final_state.get('total_tokens', 0):,}")
         logger.info("")
 
         return final_state

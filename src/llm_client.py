@@ -73,6 +73,7 @@ class LLMClient:
         model: Optional[str] = None,
         max_retries: int = 3,
         retry_delay: float = 1.0,
+        state: Optional[Dict[str, Any]] = None,
     ):
         """
         Initialize the LLM client.
@@ -83,11 +84,15 @@ class LLMClient:
             model: Model name (defaults to OPENAI_MODEL or OLLAMA_MODEL env var based on provider)
             max_retries: Maximum number of retry attempts on failure
             retry_delay: Delay in seconds between retries
+            state: Optional EvaluationState dictionary for tracking token usage
 
         Raises:
             ValueError: If configuration is invalid
             Exception: If Ollama setup fails
         """
+        # Store state reference for token tracking
+        self.state = state
+
         # Determine provider
         self.provider = (provider or os.environ.get("LLM_PROVIDER", "openai")).lower()
 
@@ -427,6 +432,33 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
 
         return "\n".join(overview_parts)
 
+    def _track_token_usage(self, completion: Any) -> None:
+        """
+        Track and log token usage from an API completion response.
+
+        Args:
+            completion: The API completion response object
+        """
+        if not hasattr(completion, "usage") or not completion.usage:
+            logger.debug("No token usage information available in response")
+            return
+
+        usage = completion.usage
+        input_tokens = getattr(usage, "prompt_tokens", 0)
+        output_tokens = getattr(usage, "completion_tokens", 0)
+        total_tokens = getattr(usage, "total_tokens", input_tokens + output_tokens)
+
+        # Log token usage
+        logger.info(
+            f"Token usage - Input: {input_tokens}, Output: {output_tokens}, Total: {total_tokens}"
+        )
+
+        # Update state if available
+        if self.state is not None:
+            self.state["total_input_tokens"] = self.state.get("total_input_tokens", 0) + input_tokens
+            self.state["total_output_tokens"] = self.state.get("total_output_tokens", 0) + output_tokens
+            self.state["total_tokens"] = self.state.get("total_tokens", 0) + total_tokens
+
     def _call_api_with_retry(
         self,
         system_prompt: str,
@@ -491,6 +523,9 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
                     json_str = completion.choices[0].message.content
                     response_data = json.loads(json_str)
                     response = response_model.model_validate(response_data)
+
+                # Track token usage
+                self._track_token_usage(completion)
 
                 return response
 

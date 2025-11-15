@@ -38,8 +38,14 @@ def slide_evaluator_node(state: EvaluationState) -> Dict[str, Any]:
         return {"error": error}
 
     try:
-        # Initialize LLM client
-        llm_client = LLMClient()
+        # Initialize LLM client with state for token tracking
+        llm_client = LLMClient(state=state)
+
+        # Store LLM configuration in state (if not already set)
+        if not state.get("llm_provider"):
+            state["llm_provider"] = llm_client.provider
+            state["llm_model"] = llm_client.model
+            logger.info(f"Using LLM: {llm_client.provider} / {llm_client.model}")
 
         slide_evaluations = {}
 

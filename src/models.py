@@ -147,5 +147,14 @@ class EvaluationState(TypedDict, total=False):
     report_markdown: Optional[str]
     report_file_path: Optional[str]
 
+    # Token usage tracking
+    total_input_tokens: int
+    total_output_tokens: int
+    total_tokens: int
+
+    # LLM Configuration
+    llm_provider: Optional[str]  # 'openai' or 'ollama'
+    llm_model: Optional[str]  # Model name used for evaluation
+
     # Metadata
     error: Optional[str]
