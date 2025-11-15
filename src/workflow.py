@@ -1,0 +1,145 @@
+"""
+LangGraph workflow for lecture evaluation.
+
+This module defines the multi-agent workflow using LangGraph's StateGraph.
+The workflow coordinates the execution of all agents in the correct order.
+"""
+
+import logging
+from typing import Any, Dict
+
+from langgraph.graph import StateGraph, END
+
+from .agents import (
+    pptx_loader_node,
+    rubric_designer_node,
+    slide_evaluator_node,
+    summary_node,
+    report_node,
+)
+from .models import EvaluationState
+
+logger = logging.getLogger(__name__)
+
+
+def create_evaluation_workflow() -> StateGraph:
+    """
+    Create the LangGraph workflow for lecture evaluation.
+
+    The workflow follows this sequence:
+    1. PPTXLoaderAgent - Extract slides and notes from PPTX
+    2. RubricDesignerAgent - Define evaluation KPIs
+    3. SlideEvaluatorAgent - Evaluate each slide's content and notes
+    4. SummaryAgent - Generate overall lecture summary
+    5. ReportAgent - Create final markdown report
+
+    Returns:
+        Compiled StateGraph ready for execution
+    """
+    # Create the state graph
+    workflow = StateGraph(EvaluationState)
+
+    # Add nodes (agents)
+    workflow.add_node("pptx_loader", pptx_loader_node)
+    workflow.add_node("rubric_designer", rubric_designer_node)
+    workflow.add_node("slide_evaluator", slide_evaluator_node)
+    workflow.add_node("summary", summary_node)
+    workflow.add_node("report", report_node)
+
+    # Define the workflow edges (execution flow)
+    workflow.set_entry_point("pptx_loader")
+
+    workflow.add_edge("pptx_loader", "rubric_designer")
+    workflow.add_edge("rubric_designer", "slide_evaluator")
+    workflow.add_edge("slide_evaluator", "summary")
+    workflow.add_edge("summary", "report")
+    workflow.add_edge("report", END)
+
+    # Compile the workflow
+    app = workflow.compile()
+
+    logger.debug("LangGraph workflow created and compiled")
+    return app
+
+
+def run_evaluation(pptx_path: str, output_path: str | None = None) -> Dict[str, Any]:
+    """
+    Run the complete lecture evaluation workflow.
+
+    Args:
+        pptx_path: Path to the PowerPoint file to evaluate
+        output_path: Optional path for the output markdown report
+
+    Returns:
+        Final state dictionary containing all evaluation results
+
+    Raises:
+        Exception: If any step in the workflow fails
+    """
+    logger.info("=" * 80)
+    logger.info("LECTURE EVALUATION WORKFLOW - STARTING")
+    logger.info("=" * 80)
+    logger.info(f"Input file: {pptx_path}")
+    if output_path:
+        logger.info(f"Output file: {output_path}")
+    logger.info("")
+
+    # Create initial state
+    initial_state: EvaluationState = {
+        "pptx_path": pptx_path,
+        "output_path": output_path,
+        "slides": [],
+        "kpi_definitions": {},
+        "slide_evaluations": {},
+        "presentation_evaluation": None,
+        "overall_summary": None,
+        "report_markdown": None,
+        "report_file_path": None,
+        "error": None,
+    }
+
+    # Create and run the workflow
+    app = create_evaluation_workflow()
+
+    try:
+        # Execute the workflow
+        final_state = app.invoke(initial_state)
+
+        # Check for errors
+        if final_state.get("error"):
+            raise Exception(f"Workflow error: {final_state['error']}")
+
+        logger.info("")
+        logger.info("=" * 80)
+        logger.info("LECTURE EVALUATION WORKFLOW - COMPLETED")
+        logger.info("=" * 80)
+        logger.info(f"Evaluated {len(final_state.get('slides', []))} slides")
+        logger.info(f"Report saved to: {final_state.get('report_file_path')}")
+        logger.info("")
+
+        return final_state
+
+    except Exception as e:
+        logger.error("=" * 80)
+        logger.error("LECTURE EVALUATION WORKFLOW - FAILED")
+        logger.error("=" * 80)
+        logger.error(f"Error: {e}", exc_info=True)
+        raise
+
+
+def visualize_workflow() -> str:
+    """
+    Generate a visual representation of the workflow (if supported).
+
+    Returns:
+        String representation of the workflow graph
+    """
+    app = create_evaluation_workflow()
+
+    try:
+        # Try to get the graph representation
+        graph_repr = app.get_graph().draw_ascii()
+        return graph_repr
+    except Exception as e:
+        logger.debug(f"Could not generate visual graph: {e}")
+        return "Workflow: pptx_loader → rubric_designer → slide_evaluator → summary → report"

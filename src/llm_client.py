@@ -1,0 +1,428 @@
+"""
+OpenAI LLM client for evaluation tasks.
+
+This module provides a wrapper around the OpenAI API for evaluating
+slide content, speaker notes, and overall presentation with structured JSON responses.
+"""
+
+import json
+import logging
+import os
+import time
+from typing import Any, Dict, Optional
+
+from openai import OpenAI
+from pydantic import BaseModel
+
+from .kpi_definitions import (
+    SCORING_GUIDELINES,
+    format_kpis_for_prompt,
+    get_slide_content_kpis,
+    get_speaker_notes_kpis,
+    get_presentation_kpis,
+)
+from .models import NotesScores, Slide, SlideContentScores, PresentationScores
+
+logger = logging.getLogger(__name__)
+
+
+class SlideContentEvaluation(BaseModel):
+    """Structured response for slide content evaluation."""
+
+    scores: SlideContentScores
+    feedback: str  # Markdown formatted feedback
+
+
+class NotesEvaluation(BaseModel):
+    """Structured response for speaker notes evaluation."""
+
+    scores: NotesScores
+    feedback: str  # Markdown formatted feedback
+
+
+class PresentationEvaluationResponse(BaseModel):
+    """Structured response for overall presentation evaluation."""
+
+    scores: PresentationScores
+    feedback: str  # Markdown formatted overall feedback
+    strengths: str  # Markdown formatted strengths
+    weaknesses: str  # Markdown formatted weaknesses
+    recommendations: str  # Markdown formatted global recommendations
+
+
+class LectureSummary(BaseModel):
+    """Structured response for overall lecture summary."""
+
+    summary: str  # Markdown formatted overall summary
+    strengths: str  # Markdown formatted strengths
+    weaknesses: str  # Markdown formatted weaknesses
+    recommendations: str  # Markdown formatted global recommendations
+
+
+class LLMClient:
+    """Client for interacting with OpenAI's API for lecture evaluation tasks."""
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        max_retries: int = 3,
+        retry_delay: float = 1.0,
+    ):
+        """
+        Initialize the LLM client.
+
+        Args:
+            api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
+            model: Model name (defaults to OPENAI_MODEL env var or gpt-4o-mini)
+            max_retries: Maximum number of retry attempts on failure
+            retry_delay: Delay in seconds between retries
+
+        Raises:
+            ValueError: If API key is not provided and not in environment
+        """
+        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        if not self.api_key:
+            raise ValueError(
+                "OpenAI API key not found. Set OPENAI_API_KEY environment variable "
+                "or pass api_key parameter."
+            )
+
+        self.model = model or os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
+
+        self.client = OpenAI(api_key=self.api_key)
+        logger.info(f"Initialized LLM client with model: {self.model}")
+
+    def evaluate_slide_content(self, slide: Slide) -> SlideContentEvaluation:
+        """
+        Evaluate the content of a slide using the OpenAI API.
+
+        Args:
+            slide: Slide object containing title and body text
+
+        Returns:
+            SlideContentEvaluation with scores and feedback
+
+        Raises:
+            Exception: If evaluation fails after all retries
+        """
+        kpis = get_slide_content_kpis()
+        kpi_text = format_kpis_for_prompt(kpis)
+
+        system_prompt = f"""You are an expert in educational content evaluation, specializing in assessing lecture slides for clarity, pedagogical effectiveness, and learning impact.
+
+Your task is to evaluate slide content based on the following KPIs (Key Performance Indicators), each rated on a 1-10 scale:
+
+{kpi_text}
+
+{SCORING_GUIDELINES}
+
+Provide your evaluation as a JSON object with:
+1. "scores": An object with integer scores (1-10) for each KPI
+2. "feedback": A markdown-formatted string with specific, actionable feedback
+
+Be critical but constructive. Focus on specific improvements rather than general praise."""
+
+        slide_content = self._format_slide_for_evaluation(slide)
+
+        user_prompt = f"""Please evaluate the following slide content:
+
+**Slide {slide.index + 1}**
+{slide_content}
+
+Provide scores for all KPIs and specific feedback on how to improve this slide."""
+
+        response = self._call_api_with_retry(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=SlideContentEvaluation,
+        )
+
+        logger.info(f"Evaluated slide {slide.index} content")
+        return response
+
+    def evaluate_notes(self, slide: Slide) -> NotesEvaluation:
+        """
+        Evaluate the speaker notes of a slide using the OpenAI API.
+
+        Args:
+            slide: Slide object containing notes and slide context
+
+        Returns:
+            NotesEvaluation with scores and feedback
+
+        Raises:
+            Exception: If evaluation fails after all retries
+        """
+        kpis = get_speaker_notes_kpis()
+        kpi_text = format_kpis_for_prompt(kpis)
+
+        system_prompt = f"""You are an expert in educational delivery and presentation skills, specializing in evaluating speaker notes and oral presentation scripts.
+
+Your task is to evaluate speaker notes based on the following KPIs, each rated on a 1-10 scale:
+
+{kpi_text}
+
+{SCORING_GUIDELINES}
+
+Provide your evaluation as a JSON object with:
+1. "scores": An object with integer scores (1-10) for each KPI
+2. "feedback": A markdown-formatted string with specific, actionable feedback
+
+Consider how the notes work in conjunction with the slide content. Be critical but constructive."""
+
+        slide_content = self._format_slide_for_evaluation(slide)
+
+        user_prompt = f"""Please evaluate the speaker notes for the following slide:
+
+**Slide {slide.index + 1}**
+{slide_content}
+
+**Speaker Notes:**
+{slide.notes_text if slide.notes_text else "(No speaker notes provided)"}
+
+Provide scores for all KPIs and specific feedback on how to improve these speaker notes."""
+
+        response = self._call_api_with_retry(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=NotesEvaluation,
+        )
+
+        logger.info(f"Evaluated slide {slide.index} notes")
+        return response
+
+    def evaluate_presentation(
+        self, slides: list[Slide], evaluations: Dict[int, Any]
+    ) -> PresentationEvaluationResponse:
+        """
+        Evaluate the overall presentation quality using the OpenAI API.
+
+        Args:
+            slides: List of all slides in the presentation
+            evaluations: Dictionary of slide index to SlideEvaluation objects
+
+        Returns:
+            PresentationEvaluationResponse with scores and comprehensive feedback
+        """
+        kpis = get_presentation_kpis()
+        kpi_text = format_kpis_for_prompt(kpis)
+
+        system_prompt = f"""You are an expert educational consultant specializing in evaluating lecture presentations holistically.
+
+Your task is to evaluate the ENTIRE PRESENTATION as a cohesive whole based on the following KPIs, each rated on a 1-10 scale:
+
+{kpi_text}
+
+{SCORING_GUIDELINES}
+
+Consider how the presentation works as a unified learning experience. Evaluate the flow between slides, the overall pedagogical approach, and the presentation's effectiveness in achieving its educational goals.
+
+Provide your evaluation as a JSON object with:
+1. "scores": An object with integer scores (1-10) for each KPI
+2. "feedback": A markdown-formatted string with overall assessment
+3. "strengths": A markdown-formatted string highlighting what works well across the presentation
+4. "weaknesses": A markdown-formatted string identifying areas for improvement
+5. "recommendations": A markdown-formatted string with specific, actionable global recommendations
+
+Be thorough, critical, and constructive. Focus on the big picture and cross-slide patterns."""
+
+        # Format evaluation data for the prompt
+        eval_summary = self._format_evaluations_for_summary(slides, evaluations)
+
+        # Get a high-level overview of the presentation
+        presentation_overview = self._format_presentation_overview(slides)
+
+        user_prompt = f"""Please evaluate this presentation as a whole:
+
+## Presentation Overview
+{presentation_overview}
+
+## Per-Slide Evaluation Summary
+{eval_summary}
+
+Total slides: {len(slides)}
+
+Provide comprehensive scores for all presentation-level KPIs, overall feedback, strengths, weaknesses, and global recommendations for improving the entire presentation."""
+
+        response = self._call_api_with_retry(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=PresentationEvaluationResponse,
+        )
+
+        logger.info("Evaluated overall presentation")
+        return response
+
+    def generate_lecture_summary(
+        self, slides: list[Slide], evaluations: Dict[int, Any]
+    ) -> LectureSummary:
+        """
+        Generate an overall summary of the lecture based on all slide evaluations.
+
+        Args:
+            slides: List of all slides in the presentation
+            evaluations: Dictionary of slide index to SlideEvaluation objects
+
+        Returns:
+            LectureSummary with overall assessment and recommendations
+        """
+        system_prompt = """You are an expert educational consultant specializing in lecture design and delivery.
+
+Your task is to provide an overall summary of a lecture based on individual slide evaluations. Consider:
+- Overall trends and patterns across slides
+- Strengths that appear consistently
+- Weaknesses that need addressing
+- Global recommendations that apply to the entire lecture
+
+Provide your summary as a JSON object with:
+1. "summary": Overall assessment in markdown
+2. "strengths": Key strengths in markdown (bullet points)
+3. "weaknesses": Key weaknesses in markdown (bullet points)
+4. "recommendations": Global recommendations in markdown (bullet points)
+
+Be specific, actionable, and prioritize the most impactful improvements."""
+
+        # Format evaluation data for the prompt
+        eval_summary = self._format_evaluations_for_summary(slides, evaluations)
+
+        user_prompt = f"""Based on the following slide-by-slide evaluations, provide an overall summary of this lecture:
+
+{eval_summary}
+
+Total slides: {len(slides)}
+
+Provide a comprehensive overall assessment with strengths, weaknesses, and global recommendations."""
+
+        response = self._call_api_with_retry(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=LectureSummary,
+        )
+
+        logger.info("Generated lecture summary")
+        return response
+
+    def _format_slide_for_evaluation(self, slide: Slide) -> str:
+        """Format a slide's content for inclusion in prompts."""
+        parts = []
+
+        if slide.title:
+            parts.append(f"**Title:** {slide.title}")
+
+        if slide.body_text:
+            parts.append(f"**Content:**\n{slide.body_text}")
+        else:
+            parts.append("**Content:** (No visible text)")
+
+        return "\n\n".join(parts)
+
+    def _format_evaluations_for_summary(
+        self, slides: list[Slide], evaluations: Dict[int, Any]
+    ) -> str:
+        """Format evaluation data for the summary prompt."""
+        summary_parts = []
+
+        for slide in slides:
+            eval_data = evaluations.get(slide.index)
+            if not eval_data:
+                continue
+
+            avg_slide = eval_data.average_slide_score
+            avg_notes = eval_data.average_notes_score
+
+            summary_parts.append(f"**Slide {slide.index + 1}:** {slide.title or 'Untitled'}")
+            summary_parts.append(f"  - Avg Content Score: {avg_slide:.1f}/10")
+            summary_parts.append(f"  - Avg Notes Score: {avg_notes:.1f}/10")
+
+        return "\n".join(summary_parts)
+
+    def _format_presentation_overview(self, slides: list[Slide]) -> str:
+        """Format a high-level overview of the presentation for evaluation."""
+        overview_parts = []
+
+        # Add slide titles as an outline
+        overview_parts.append("**Slide Outline:**")
+        for slide in slides:
+            title = slide.title or "Untitled"
+            overview_parts.append(f"{slide.index + 1}. {title}")
+
+        overview_parts.append("")
+        overview_parts.append(f"**Total Slides:** {len(slides)}")
+
+        # Add a few sample slides for context (first, middle, last)
+        if len(slides) > 0:
+            overview_parts.append("")
+            overview_parts.append("**Sample Slide Content:**")
+
+            # First slide
+            overview_parts.append(f"\n**Slide 1:** {slides[0].title or 'Untitled'}")
+            if slides[0].body_text:
+                preview = slides[0].body_text[:200] + "..." if len(slides[0].body_text) > 200 else slides[0].body_text
+                overview_parts.append(preview)
+
+            # Middle slide
+            if len(slides) >= 3:
+                mid_idx = len(slides) // 2
+                overview_parts.append(f"\n**Slide {mid_idx + 1}:** {slides[mid_idx].title or 'Untitled'}")
+                if slides[mid_idx].body_text:
+                    preview = slides[mid_idx].body_text[:200] + "..." if len(slides[mid_idx].body_text) > 200 else slides[mid_idx].body_text
+                    overview_parts.append(preview)
+
+            # Last slide
+            if len(slides) > 1:
+                last_idx = len(slides) - 1
+                overview_parts.append(f"\n**Slide {last_idx + 1}:** {slides[last_idx].title or 'Untitled'}")
+                if slides[last_idx].body_text:
+                    preview = slides[last_idx].body_text[:200] + "..." if len(slides[last_idx].body_text) > 200 else slides[last_idx].body_text
+                    overview_parts.append(preview)
+
+        return "\n".join(overview_parts)
+
+    def _call_api_with_retry(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[BaseModel],
+    ) -> BaseModel:
+        """
+        Call OpenAI API with retry logic and structured output.
+
+        Args:
+            system_prompt: System message for the LLM
+            user_prompt: User message for the LLM
+            response_model: Pydantic model for structured response
+
+        Returns:
+            Parsed response matching response_model
+
+        Raises:
+            Exception: If all retries fail
+        """
+        for attempt in range(self.max_retries):
+            try:
+                logger.debug(f"API call attempt {attempt + 1}/{self.max_retries}")
+
+                completion = self.client.beta.chat.completions.parse(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    response_format=response_model,
+                    temperature=0.3,  # Lower temperature for more consistent evaluations
+                )
+
+                response = completion.choices[0].message.parsed
+                return response
+
+            except Exception as e:
+                logger.warning(f"API call failed (attempt {attempt + 1}): {e}")
+
+                if attempt < self.max_retries - 1:
+                    time.sleep(self.retry_delay * (attempt + 1))  # Exponential backoff
+                else:
+                    logger.error("All API retry attempts failed")
+                    raise
