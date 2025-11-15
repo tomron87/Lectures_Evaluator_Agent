@@ -484,7 +484,7 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
                             {"role": "user", "content": enhanced_prompt},
                         ],
                         temperature=0.3,
-                        format="json",  # Ollama JSON mode
+                        response_format={"type": "json_object"},  # JSON mode for Ollama
                     )
 
                     # Parse the JSON response manually
