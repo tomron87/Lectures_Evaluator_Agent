@@ -64,18 +64,41 @@ All KPIs use a **1-10 scale**:
 - 7-8: Good (solid quality)
 - 9-10: Excellent (exemplary)
 
+## LLM Provider Options
+
+This tool supports two LLM providers:
+
+### Option 1: OpenAI (Cloud-based)
+- **Pros**: High quality results, fast, no local setup required
+- **Cons**: Requires API key, costs money per evaluation, sends data to OpenAI
+- **Best for**: Production use, best quality evaluations, users without powerful hardware
+
+### Option 2: Ollama (Local LLM)
+- **Pros**: Free, private (data stays local), no API key needed
+- **Cons**: Requires local installation, needs good hardware (8GB+ RAM recommended), slower
+- **Best for**: Privacy-conscious users, free usage, experimentation with different models
+
+Both options provide structured evaluations using the same KPI framework.
+
 ## Installation
 
 ### Prerequisites
 
+**Required:**
 - Python 3.11 or higher
-- OpenAI API key
+
+**For OpenAI:**
+- OpenAI API key (get one at https://platform.openai.com)
+
+**For Ollama:**
+- At least 8GB RAM (16GB+ recommended for larger models)
+- Ollama installed (see Ollama Setup below)
 
 ### Setup
 
 1. **Clone or download this repository**
 
-2. **Install dependencies**:
+2. **Install Python dependencies**:
 
 ```bash
 pip install -e .
@@ -84,10 +107,12 @@ pip install -e .
 Or install dependencies manually:
 
 ```bash
-pip install langgraph langchain langchain-openai python-pptx pydantic python-dotenv openai
+pip install langgraph langchain langchain-openai python-pptx pydantic python-dotenv openai requests
 ```
 
-3. **Configure environment variables**:
+3. **Choose and configure your LLM provider**
+
+### Option A: OpenAI Setup (Cloud)
 
 Copy the example environment file:
 
@@ -95,21 +120,109 @@ Copy the example environment file:
 cp .env.example .env
 ```
 
-Edit `.env` and add your OpenAI API key:
+Edit `.env` and configure for OpenAI:
 
 ```env
+LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-your-api-key-here
 OPENAI_MODEL=gpt-4o-mini
-LOG_LEVEL=INFO
 ```
 
-**Required variables:**
-- `OPENAI_API_KEY`: Your OpenAI API key (get one at https://platform.openai.com)
-
-**Optional variables:**
+**OpenAI Configuration:**
+- `LLM_PROVIDER`: Set to `openai`
+- `OPENAI_API_KEY`: Your OpenAI API key (required)
 - `OPENAI_MODEL`: Model to use (default: `gpt-4o-mini`)
   - Recommended: `gpt-4o-mini` (fast and cost-effective)
   - Alternative: `gpt-4o`, `gpt-4-turbo` (more capable but slower/pricier)
+
+### Option B: Ollama Setup (Local LLM)
+
+**Step 1: Install Ollama**
+
+Visit [https://ollama.com](https://ollama.com) and download Ollama for your platform:
+
+- **macOS**: Download and run the installer
+- **Linux**:
+  ```bash
+  curl -fsSL https://ollama.com/install.sh | sh
+  ```
+- **Windows**: Download from ollama.com
+
+**Step 2: Start Ollama**
+
+After installation, Ollama runs automatically. You can also start it manually:
+
+```bash
+ollama serve
+```
+
+**Step 3: Choose and download a model**
+
+Browse available models at [https://ollama.com/library](https://ollama.com/library)
+
+**Recommended models for this task:**
+
+| Model | Size | RAM Needed | Quality | Speed |
+|-------|------|------------|---------|-------|
+| `llama3.1:8b` | 4.7GB | 8GB | Good | Fast |
+| `llama3.1:70b` | 40GB | 64GB | Excellent | Slow |
+| `qwen2.5:14b` | 9GB | 16GB | Very Good | Medium |
+| `mistral:7b` | 4.1GB | 8GB | Good | Fast |
+| `gemma2:9b` | 5.5GB | 8GB | Good | Fast |
+
+Download a model:
+
+```bash
+# Recommended for most users (8GB RAM)
+ollama pull llama3.1:8b
+
+# Or for better quality (16GB+ RAM)
+ollama pull qwen2.5:14b
+
+# Or for best quality (64GB+ RAM)
+ollama pull llama3.1:70b
+```
+
+**Step 4: Configure environment**
+
+Copy the example environment file:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and configure for Ollama:
+
+```env
+LLM_PROVIDER=ollama
+OLLAMA_MODEL=llama3.1:8b
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_AUTO_PULL=true
+```
+
+**Ollama Configuration:**
+- `LLM_PROVIDER`: Set to `ollama`
+- `OLLAMA_MODEL`: Model name to use (default: `llama3.1:8b`)
+  - Use exact model names from `ollama list`
+- `OLLAMA_BASE_URL`: Ollama API URL (default: `http://localhost:11434`)
+- `OLLAMA_AUTO_PULL`: Auto-download models if not available (default: `true`)
+  - Set to `false` if you want to manually manage models
+
+**Step 5: Verify Ollama is working**
+
+```bash
+# Check installed models
+ollama list
+
+# Test the model
+ollama run llama3.1:8b "Hello, how are you?"
+```
+
+**Note:** The first time you run the evaluator with a model, it will automatically pull (download) it if `OLLAMA_AUTO_PULL=true`. This can take several minutes depending on model size.
+
+### General Configuration
+
+**Optional variables (both providers):**
 - `LOG_LEVEL`: Logging verbosity (default: `INFO`)
   - Options: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
 
@@ -117,7 +230,7 @@ LOG_LEVEL=INFO
 
 ### Basic Usage
 
-Evaluate a PowerPoint presentation:
+Evaluate a PowerPoint presentation (works with both OpenAI and Ollama):
 
 ```bash
 python main.py --pptx-path path/to/your/lecture.pptx
@@ -125,9 +238,11 @@ python main.py --pptx-path path/to/your/lecture.pptx
 
 This will:
 1. Extract all slides and speaker notes
-2. Evaluate each slide with the LLM
+2. Evaluate each slide with the configured LLM (OpenAI or Ollama)
 3. Generate an overall summary
 4. Create a markdown report (auto-named with timestamp)
+
+The tool automatically uses the provider configured in your `.env` file.
 
 ### Specify Output Path
 
@@ -295,6 +410,8 @@ Edit `src/llm_client.py` to customize:
 
 ## Cost Considerations
 
+### OpenAI (Cloud)
+
 OpenAI API costs depend on:
 - Model used (`gpt-4o-mini` is most cost-effective)
 - Number of slides
@@ -306,6 +423,17 @@ OpenAI API costs depend on:
 - Large lecture (60 slides): ~$0.30 - $0.80
 
 Costs are approximate and may vary based on content verbosity.
+
+### Ollama (Local)
+
+**Completely free!** No API costs, no usage limits.
+
+Hardware requirements:
+- 8GB+ RAM for small models (llama3.1:8b, mistral:7b)
+- 16GB+ RAM for medium models (qwen2.5:14b)
+- 64GB+ RAM for large models (llama3.1:70b)
+
+Trade-off: Slower evaluation time compared to OpenAI, but zero cost.
 
 ## Troubleshooting
 
@@ -328,6 +456,39 @@ Costs are approximate and may vary based on content verbosity.
 **Empty Speaker Notes**
 - The tool handles slides without notes gracefully
 - Evaluation will note "No speaker notes provided"
+
+### Ollama-Specific Issues
+
+**"Ollama is not running"**
+- Start Ollama: `ollama serve`
+- Check if it's running: `curl http://localhost:11434`
+- On macOS, Ollama should start automatically after installation
+
+**"Model not found" or download issues**
+- Manually pull the model: `ollama pull llama3.1:8b`
+- Check available models: `ollama list`
+- Ensure you have enough disk space (models are several GB)
+
+**Slow performance**
+- Use a smaller model (e.g., `mistral:7b` instead of `llama3.1:70b`)
+- Ensure sufficient RAM is available
+- Close other applications to free up memory
+- Consider using OpenAI for faster results
+
+**Out of memory errors**
+- Switch to a smaller model
+- Reduce the number of concurrent evaluations (the tool processes slides sequentially)
+- Ensure no other applications are using excessive memory
+
+**JSON parsing errors**
+- Some models may struggle with structured output
+- Try a different model (qwen2.5:14b is good at JSON)
+- Use OpenAI for more reliable structured output
+
+**Connection refused**
+- Check Ollama base URL in `.env` (default: `http://localhost:11434`)
+- Verify Ollama is running: `ollama list`
+- Check firewall settings
 
 ### Debug Mode
 

@@ -1,8 +1,11 @@
 """
-OpenAI LLM client for evaluation tasks.
+LLM client for evaluation tasks supporting both OpenAI and Ollama.
 
-This module provides a wrapper around the OpenAI API for evaluating
-slide content, speaker notes, and overall presentation with structured JSON responses.
+This module provides a unified wrapper for:
+- OpenAI API (cloud-based)
+- Ollama API (local LLM)
+
+Both providers use structured JSON responses via Pydantic models.
 """
 
 import json
@@ -22,6 +25,7 @@ from .kpi_definitions import (
     get_presentation_kpis,
 )
 from .models import NotesScores, Slide, SlideContentScores, PresentationScores
+from .ollama_helper import OllamaHelper
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +64,11 @@ class LectureSummary(BaseModel):
 
 
 class LLMClient:
-    """Client for interacting with OpenAI's API for lecture evaluation tasks."""
+    """Client for interacting with LLM APIs (OpenAI or Ollama) for lecture evaluation tasks."""
 
     def __init__(
         self,
+        provider: Optional[str] = None,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         max_retries: int = 3,
@@ -73,14 +78,37 @@ class LLMClient:
         Initialize the LLM client.
 
         Args:
-            api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
-            model: Model name (defaults to OPENAI_MODEL env var or gpt-4o-mini)
+            provider: LLM provider ('openai' or 'ollama', defaults to LLM_PROVIDER env var or 'openai')
+            api_key: API key for OpenAI (defaults to OPENAI_API_KEY env var, not needed for Ollama)
+            model: Model name (defaults to OPENAI_MODEL or OLLAMA_MODEL env var based on provider)
             max_retries: Maximum number of retry attempts on failure
             retry_delay: Delay in seconds between retries
 
         Raises:
-            ValueError: If API key is not provided and not in environment
+            ValueError: If configuration is invalid
+            Exception: If Ollama setup fails
         """
+        # Determine provider
+        self.provider = (provider or os.environ.get("LLM_PROVIDER", "openai")).lower()
+
+        if self.provider not in ["openai", "ollama"]:
+            raise ValueError(
+                f"Invalid LLM provider: {self.provider}. Must be 'openai' or 'ollama'."
+            )
+
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
+
+        # Initialize based on provider
+        if self.provider == "openai":
+            self._init_openai(api_key, model)
+        else:  # ollama
+            self._init_ollama(model)
+
+        logger.info(f"Initialized LLM client: provider={self.provider}, model={self.model}")
+
+    def _init_openai(self, api_key: Optional[str], model: Optional[str]):
+        """Initialize OpenAI client."""
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
         if not self.api_key:
             raise ValueError(
@@ -89,11 +117,29 @@ class LLMClient:
             )
 
         self.model = model or os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
-
         self.client = OpenAI(api_key=self.api_key)
-        logger.info(f"Initialized LLM client with model: {self.model}")
+        logger.info(f"Using OpenAI with model: {self.model}")
+
+    def _init_ollama(self, model: Optional[str]):
+        """Initialize Ollama client."""
+        # Initialize Ollama helper
+        self.ollama_helper = OllamaHelper(model=model)
+        self.model = self.ollama_helper.model
+
+        # Validate Ollama setup
+        logger.info("Validating Ollama setup...")
+        is_valid, error_msg = self.ollama_helper.validate_setup()
+
+        if not is_valid:
+            raise Exception(f"Ollama setup failed:\n{error_msg}")
+
+        # Create OpenAI client pointing to Ollama's OpenAI-compatible API
+        base_url = self.ollama_helper.get_api_base_url()
+        self.client = OpenAI(
+            base_url=base_url,
+            api_key="ollama",  # Ollama doesn't need a real API key, but OpenAI client requires one
+        )
+        logger.info(f"Using Ollama with model: {self.model} at {base_url}")
 
     def evaluate_slide_content(self, slide: Slide) -> SlideContentEvaluation:
         """
@@ -388,7 +434,9 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
         response_model: type[BaseModel],
     ) -> BaseModel:
         """
-        Call OpenAI API with retry logic and structured output.
+        Call LLM API with retry logic and structured output.
+
+        Supports both OpenAI's structured output API and JSON mode for Ollama.
 
         Args:
             system_prompt: System message for the LLM
@@ -405,17 +453,45 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
             try:
                 logger.debug(f"API call attempt {attempt + 1}/{self.max_retries}")
 
-                completion = self.client.beta.chat.completions.parse(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    response_format=response_model,
-                    temperature=0.3,  # Lower temperature for more consistent evaluations
-                )
+                if self.provider == "openai":
+                    # OpenAI: Use structured output API
+                    completion = self.client.beta.chat.completions.parse(
+                        model=self.model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        response_format=response_model,
+                        temperature=0.3,  # Lower temperature for more consistent evaluations
+                    )
+                    response = completion.choices[0].message.parsed
 
-                response = completion.choices[0].message.parsed
+                else:  # ollama
+                    # Ollama: Use JSON mode with manual parsing
+                    # Add JSON schema to the prompt
+                    schema = response_model.model_json_schema()
+                    enhanced_prompt = (
+                        f"{user_prompt}\n\n"
+                        f"IMPORTANT: Respond ONLY with valid JSON matching this schema:\n"
+                        f"{json.dumps(schema, indent=2)}\n\n"
+                        f"Do not include any text before or after the JSON."
+                    )
+
+                    completion = self.client.chat.completions.create(
+                        model=self.model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": enhanced_prompt},
+                        ],
+                        temperature=0.3,
+                        format="json",  # Ollama JSON mode
+                    )
+
+                    # Parse the JSON response manually
+                    json_str = completion.choices[0].message.content
+                    response_data = json.loads(json_str)
+                    response = response_model.model_validate(response_data)
+
                 return response
 
             except Exception as e:

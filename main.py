@@ -57,22 +57,51 @@ def setup_logging(verbose: bool = False):
 
 def validate_environment():
     """
-    Validate that required environment variables are set.
+    Validate that required environment variables are set based on provider.
 
     Raises:
         SystemExit: If validation fails
     """
-    api_key = os.environ.get("OPENAI_API_KEY")
+    provider = os.environ.get("LLM_PROVIDER", "openai").lower()
 
-    if not api_key:
-        print("ERROR: OPENAI_API_KEY environment variable is not set.", file=sys.stderr)
-        print("", file=sys.stderr)
-        print("Please set your OpenAI API key:", file=sys.stderr)
-        print("  export OPENAI_API_KEY='your-api-key-here'", file=sys.stderr)
-        print("", file=sys.stderr)
-        print("Or create a .env file with:", file=sys.stderr)
-        print("  OPENAI_API_KEY=your-api-key-here", file=sys.stderr)
-        print("", file=sys.stderr)
+    if provider == "openai":
+        # Validate OpenAI configuration
+        api_key = os.environ.get("OPENAI_API_KEY")
+
+        if not api_key:
+            print("ERROR: OPENAI_API_KEY environment variable is not set.", file=sys.stderr)
+            print("", file=sys.stderr)
+            print("Please set your OpenAI API key:", file=sys.stderr)
+            print("  export OPENAI_API_KEY='your-api-key-here'", file=sys.stderr)
+            print("", file=sys.stderr)
+            print("Or create a .env file with:", file=sys.stderr)
+            print("  OPENAI_API_KEY=your-api-key-here", file=sys.stderr)
+            print("", file=sys.stderr)
+            sys.exit(1)
+
+    elif provider == "ollama":
+        # Validate Ollama is installed
+        from src.ollama_helper import is_ollama_installed, get_ollama_version
+
+        if not is_ollama_installed():
+            print("ERROR: Ollama is not installed.", file=sys.stderr)
+            print("", file=sys.stderr)
+            print("Please install Ollama:", file=sys.stderr)
+            print("  Visit: https://ollama.com", file=sys.stderr)
+            print("", file=sys.stderr)
+            print("Or switch to OpenAI:", file=sys.stderr)
+            print("  export LLM_PROVIDER=openai", file=sys.stderr)
+            print("  export OPENAI_API_KEY='your-api-key-here'", file=sys.stderr)
+            print("", file=sys.stderr)
+            sys.exit(1)
+
+        version = get_ollama_version()
+        if version:
+            print(f"Ollama version: {version}")
+
+    else:
+        print(f"ERROR: Invalid LLM_PROVIDER: {provider}", file=sys.stderr)
+        print("Valid options: 'openai' or 'ollama'", file=sys.stderr)
         sys.exit(1)
 
 
@@ -123,9 +152,19 @@ Examples:
   python main.py --pptx-path my_lecture.pptx --verbose
 
 Environment Variables:
-  OPENAI_API_KEY    OpenAI API key (required)
-  OPENAI_MODEL      Model to use (default: gpt-4o-mini)
-  LOG_LEVEL         Logging level (default: INFO)
+  LLM_PROVIDER      LLM provider: 'openai' or 'ollama' (default: openai)
+
+  OpenAI (cloud):
+    OPENAI_API_KEY  OpenAI API key (required for OpenAI)
+    OPENAI_MODEL    Model to use (default: gpt-4o-mini)
+
+  Ollama (local):
+    OLLAMA_MODEL    Model to use (default: llama3.1:8b)
+    OLLAMA_BASE_URL Base URL (default: http://localhost:11434)
+    OLLAMA_AUTO_PULL Auto-pull models (default: true)
+
+  General:
+    LOG_LEVEL       Logging level (default: INFO)
 
 For more information, see README.md
         """,
@@ -192,8 +231,13 @@ For more information, see README.md
         sys.exit(1)
 
     # Display configuration
-    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-    logger.info(f"Using OpenAI model: {model}")
+    provider = os.environ.get("LLM_PROVIDER", "openai").lower()
+    if provider == "openai":
+        model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+        logger.info(f"Using OpenAI (cloud) with model: {model}")
+    else:
+        model = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
+        logger.info(f"Using Ollama (local) with model: {model}")
 
     # Run the evaluation workflow
     try:
