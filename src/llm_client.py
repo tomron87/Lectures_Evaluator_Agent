@@ -24,7 +24,7 @@ from .kpi_definitions import (
     get_speaker_notes_kpis,
     get_presentation_kpis,
 )
-from .models import NotesScores, Slide, SlideContentScores, PresentationScores
+from .models import NotesScores, Slide, SlideContentScores, PresentationScores, SlideImprovement
 from .ollama_helper import OllamaHelper
 
 logger = logging.getLogger(__name__)
@@ -537,3 +537,91 @@ Provide a comprehensive overall assessment with strengths, weaknesses, and globa
                 else:
                     logger.error("All API retry attempts failed")
                     raise
+
+    def improve_slide(
+        self,
+        slide: Slide,
+        content_feedback: str,
+        notes_feedback: str,
+        content_scores: Optional[Any] = None,
+        notes_scores: Optional[Any] = None,
+    ) -> SlideImprovement:
+        """
+        Generate improved content for a slide based on evaluation feedback.
+
+        Args:
+            slide: Original slide object
+            content_feedback: Feedback on slide content
+            notes_feedback: Feedback on speaker notes
+            content_scores: Optional SlideContentScores object
+            notes_scores: Optional NotesScores object
+
+        Returns:
+            SlideImprovement with improved title, body, and notes
+
+        Raises:
+            Exception: If improvement generation fails after all retries
+        """
+        system_prompt = """You are an expert educational content editor specializing in improving lecture slides.
+
+Your task is to improve slide content and speaker notes based on specific feedback while:
+1. Preserving the ORIGINAL LANGUAGE (do not translate)
+2. Maintaining the slide's core message and purpose
+3. Addressing the specific feedback points
+4. Keeping improvements targeted and specific (do not rewrite everything unless feedback explicitly suggests it)
+
+Provide your improvements as a JSON object with:
+- "improved_title": The improved title (or null if title doesn't need improvement)
+- "improved_body": The improved body text with bullet points
+- "improved_notes": The improved speaker notes
+- "improvement_summary": Brief summary of what was changed and why
+
+IMPORTANT: Preserve the original language. If the input is in Hebrew, output in Hebrew. If English, output in English."""
+
+        slide_content = self._format_slide_for_evaluation(slide)
+
+        # Format scores if available
+        scores_info = ""
+        if content_scores:
+            scores_info += f"\n**Content Scores:**\n"
+            scores_info += f"- Clarity & Conciseness: {content_scores.clarity_conciseness}/10\n"
+            scores_info += f"- Structure & Logical Flow: {content_scores.structure_logical_flow}/10\n"
+            scores_info += f"- Focus & Relevance: {content_scores.focus_relevance}/10\n"
+            scores_info += f"- Pedagogical Effectiveness: {content_scores.pedagogical_effectiveness}/10\n"
+            scores_info += f"- Cognitive Load: {content_scores.cognitive_load}/10\n"
+
+        if notes_scores:
+            scores_info += f"\n**Notes Scores:**\n"
+            scores_info += f"- Oral Clarity: {notes_scores.oral_clarity}/10\n"
+            scores_info += f"- Alignment with Slide: {notes_scores.alignment_with_slide}/10\n"
+            scores_info += f"- Engagement & Relatability: {notes_scores.engagement_relatability}/10\n"
+            scores_info += f"- Depth & Accuracy: {notes_scores.depth_accuracy}/10\n"
+            scores_info += f"- Pacing & Timing: {notes_scores.pacing_timing}/10\n"
+
+        user_prompt = f"""Please improve the following slide based on the feedback provided:
+
+**Slide {slide.index + 1}**
+{slide_content}
+
+**Speaker Notes:**
+{slide.notes_text if slide.notes_text else "(No speaker notes provided)"}
+
+{scores_info}
+
+**Feedback on Slide Content:**
+{content_feedback}
+
+**Feedback on Speaker Notes:**
+{notes_feedback}
+
+Generate improved content that addresses the feedback while preserving the original language.
+If a component doesn't need improvement, you can return null for that field."""
+
+        response = self._call_api_with_retry(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=SlideImprovement,
+        )
+
+        logger.info(f"Generated improvements for slide {slide.index}")
+        return response

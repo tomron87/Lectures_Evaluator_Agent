@@ -62,13 +62,22 @@ def create_evaluation_workflow() -> StateGraph:
     return app
 
 
-def run_evaluation(pptx_path: str, output_path: str | None = None) -> Dict[str, Any]:
+def run_evaluation(
+    pptx_path: str,
+    output_path: str | None = None,
+    apply_feedback: bool = False,
+    threshold: float = 7.0,
+    auto_apply: bool = False,
+) -> Dict[str, Any]:
     """
     Run the complete lecture evaluation workflow.
 
     Args:
         pptx_path: Path to the PowerPoint file to evaluate
         output_path: Optional path for the output markdown report
+        apply_feedback: If True, apply improvements to slides based on feedback
+        threshold: Score threshold for improvements (default: 7.0)
+        auto_apply: If True, automatically apply all improvements without approval
 
     Returns:
         Final state dictionary containing all evaluation results
@@ -126,6 +135,38 @@ def run_evaluation(pptx_path: str, output_path: str | None = None) -> Dict[str, 
         logger.info(f"  Output tokens: {final_state.get('total_output_tokens', 0):,}")
         logger.info(f"  Total tokens:  {final_state.get('total_tokens', 0):,}")
         logger.info("")
+
+        # Apply improvements if requested
+        if apply_feedback:
+            logger.info("")
+            logger.info("=" * 80)
+            logger.info("APPLYING IMPROVEMENTS TO SLIDES")
+            logger.info("=" * 80)
+
+            from .improvement_applicator import ImprovementApplicator
+
+            applicator = ImprovementApplicator(
+                pptx_path=pptx_path,
+                slides=final_state.get('slides', []),
+                evaluations=final_state.get('slide_evaluations', {}),
+                threshold=threshold,
+                auto_apply=auto_apply,
+                state=final_state,
+            )
+
+            try:
+                improved_pptx_path = applicator.process_slides()
+
+                # Update final state with improvement results
+                final_state['improved_pptx_path'] = improved_pptx_path
+                final_state['improvements_applied'] = applicator.improvements_applied
+                final_state['improvements_rejected'] = applicator.improvements_rejected
+                final_state['improvements_skipped'] = applicator.improvements_skipped
+                final_state['improvement_errors'] = applicator.errors
+
+            except Exception as e:
+                logger.error(f"Failed to apply improvements: {e}", exc_info=True)
+                logger.warning("Continuing without improvements...")
 
         return final_state
 

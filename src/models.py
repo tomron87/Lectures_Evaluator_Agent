@@ -121,6 +121,15 @@ class PresentationEvaluation(BaseModel):
         return sum(scores) / len(scores)
 
 
+class SlideImprovement(BaseModel):
+    """Improved content for a single slide based on evaluation feedback."""
+
+    improved_title: Optional[str] = Field(None, description="Improved slide title")
+    improved_body: Optional[str] = Field(None, description="Improved slide body text")
+    improved_notes: Optional[str] = Field(None, description="Improved speaker notes")
+    improvement_summary: str = Field("", description="Summary of improvements made")
+
+
 class EvaluationState(TypedDict, total=False):
     """
     Shared state for the LangGraph workflow.

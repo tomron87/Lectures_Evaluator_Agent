@@ -197,6 +197,32 @@ For more information, see README.md
         help="Display the workflow graph and exit (no evaluation)",
     )
 
+    parser.add_argument(
+        "--apply-feedback",
+        action="store_true",
+        help="Apply improvements to slides based on evaluation feedback (creates improved PPTX)",
+    )
+
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=7.0,
+        help="Score threshold for improvements (slides below this will be improved, default: 7.0)",
+    )
+
+    parser.add_argument(
+        "--auto-apply",
+        action="store_true",
+        help="Automatically apply all improvements without asking for approval (requires --apply-feedback)",
+    )
+
+    parser.add_argument(
+        "--apply-from-report",
+        type=str,
+        default=None,
+        help="Apply improvements from existing markdown report (requires --pptx-path)",
+    )
+
     args = parser.parse_args()
 
     # Setup logging
@@ -239,11 +265,19 @@ For more information, see README.md
         model = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
         logger.info(f"Using Ollama (local) with model: {model}")
 
+    # Validate argument combinations
+    if args.auto_apply and not args.apply_feedback and not args.apply_from_report:
+        logger.error("--auto-apply requires either --apply-feedback or --apply-from-report")
+        sys.exit(1)
+
     # Run the evaluation workflow
     try:
         final_state = run_evaluation(
             pptx_path=str(pptx_path),
             output_path=args.output,
+            apply_feedback=args.apply_feedback,
+            threshold=args.threshold,
+            auto_apply=args.auto_apply,
         )
 
         # Display summary
@@ -253,6 +287,14 @@ For more information, see README.md
         print("=" * 80)
         print(f"✓ Evaluated {len(final_state.get('slides', []))} slides")
         print(f"✓ Report saved to: {final_state.get('report_file_path')}")
+
+        # Show improvement summary if improvements were applied
+        if final_state.get('improved_pptx_path'):
+            print(f"✓ Improved presentation saved to: {final_state.get('improved_pptx_path')}")
+            print(f"  - Slides improved: {final_state.get('improvements_applied', 0)}")
+            print(f"  - Improvements rejected: {final_state.get('improvements_rejected', 0)}")
+            print(f"  - Slides skipped: {final_state.get('improvements_skipped', 0)}")
+
         print()
 
         # Show a quick summary of scores

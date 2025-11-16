@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "openai>=1.0.0",
     "requests>=2.31.0",
+    "langdetect>=1.0.9",
 ]
 
 [project.optional-dependencies]
