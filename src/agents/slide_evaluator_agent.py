@@ -41,11 +41,8 @@ def slide_evaluator_node(state: EvaluationState) -> Dict[str, Any]:
         # Initialize LLM client with state for token tracking
         llm_client = LLMClient(state=state)
 
-        # Store LLM configuration in state (if not already set)
-        if not state.get("llm_provider"):
-            state["llm_provider"] = llm_client.provider
-            state["llm_model"] = llm_client.model
-            logger.info(f"Using LLM: {llm_client.provider} / {llm_client.model}")
+        # Capture LLM configuration
+        logger.info(f"Using LLM: {llm_client.provider} / {llm_client.model}")
 
         slide_evaluations = {}
 
@@ -84,7 +81,11 @@ def slide_evaluator_node(state: EvaluationState) -> Dict[str, Any]:
             )
 
         logger.info(f"Successfully evaluated {len(slide_evaluations)} slides")
-        return {"slide_evaluations": slide_evaluations}
+        return {
+            "slide_evaluations": slide_evaluations,
+            "llm_provider": llm_client.provider,
+            "llm_model": llm_client.model,
+        }
 
     except Exception as e:
         error = f"Failed to evaluate slides: {e}"
