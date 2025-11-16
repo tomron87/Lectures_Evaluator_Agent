@@ -229,7 +229,11 @@ class ImprovementApplicator:
             logger.info(f"  Content score: {evaluation.average_slide_score:.1f}, Notes score: {evaluation.average_notes_score:.1f}")
 
             try:
+                # Track tokens before this slide
+                tokens_before = self.state.get('total_tokens', 0) if self.state else 0
+
                 # Generate improvements using LLM
+                logger.info(f"  Generating improvements for slide {slide.index + 1}...")
                 improvement = self.llm_client.improve_slide(
                     slide=slide,
                     content_feedback=evaluation.slide_feedback_md,
@@ -237,6 +241,12 @@ class ImprovementApplicator:
                     content_scores=evaluation.slide_scores,
                     notes_scores=evaluation.notes_scores,
                 )
+
+                # Log tokens used for this slide
+                tokens_after = self.state.get('total_tokens', 0) if self.state else 0
+                tokens_used = tokens_after - tokens_before
+                if tokens_used > 0:
+                    logger.info(f"  Tokens used for this slide: {tokens_used:,}")
 
                 # Get approval (or auto-approve)
                 if self.auto_apply:
