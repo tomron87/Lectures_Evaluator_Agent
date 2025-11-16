@@ -256,6 +256,35 @@
             background: #f0f0f8;
         }
 
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 10px 0;
+        }
+
+        .choice-button {
+            padding: 14px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+        }
+
+        .choice-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .choice-button:active {
+            transform: translateY(0);
+        }
+
         .file-upload-icon {
             font-size: 40px;
             margin-bottom: 10px;
@@ -831,19 +860,131 @@
                     }
                 }
 
+                // Show buttons if provided
+                if (data.buttons && data.buttons.length > 0) {
+                    showButtons(data.buttons);
+                    // Hide input when showing buttons
+                    document.querySelector('.input-area').style.display = 'none';
+                } else {
+                    // Show input when no buttons
+                    document.querySelector('.input-area').style.display = 'flex';
+                }
+
                 // Start evaluation/improvement if requested
                 if (data.action === 'start_improvement') {
-                    // This will be handled by the upload endpoint
+                    startImprovementProcess(data.params);
+                } else if (data.action === 'start_evaluation') {
+                    startEvaluationProcess(data.params);
                 }
 
             } catch (error) {
                 removeTypingIndicator();
                 addMessage('assistant', `❌ Error: ${error.message}`);
             } finally {
-                messageInput.disabled = false;
-                sendButton.disabled = false;
-                messageInput.focus();
+                // Only enable input if no buttons are shown
+                if (!document.querySelector('.button-group')) {
+                    messageInput.disabled = false;
+                    sendButton.disabled = false;
+                    messageInput.focus();
+                }
             }
+        }
+
+        function showButtons(buttons) {
+            // Remove any existing button group
+            const existing = document.querySelector('.button-group');
+            if (existing) existing.remove();
+
+            const buttonGroupDiv = document.createElement('div');
+            buttonGroupDiv.className = 'message assistant';
+
+            const buttonContainer = document.createElement('div');
+            buttonContainer.className = 'button-group';
+
+            buttons.forEach(btn => {
+                const button = document.createElement('button');
+                button.className = 'choice-button';
+                button.textContent = btn.label;
+                button.onclick = async () => {
+                    // Remove all buttons
+                    buttonGroupDiv.remove();
+
+                    // Add user's choice as a message
+                    addMessage('user', btn.label);
+
+                    // Show input area again
+                    document.querySelector('.input-area').style.display = 'flex';
+
+                    // Disable input while processing
+                    messageInput.disabled = true;
+                    sendButton.disabled = true;
+
+                    // Add typing indicator
+                    addTypingIndicator();
+
+                    try {
+                        const response = await fetch('/api/message', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({ message: btn.value })
+                        });
+
+                        const data = await response.json();
+
+                        removeTypingIndicator();
+
+                        // Add assistant messages
+                        if (data.messages) {
+                            data.messages.forEach(msg => {
+                                addMessage(msg.type, msg.content);
+                            });
+                        }
+
+                        // Show file upload if needed
+                        if (data.show_upload) {
+                            if (data.show_upload === 'pptx') {
+                                awaitingFile = 'pptx';
+                                showFileUpload('pptx');
+                            } else if (data.show_upload === 'both') {
+                                awaitingFile = 'both';
+                                showFileUpload('both');
+                            }
+                        }
+
+                        // Show buttons if provided
+                        if (data.buttons && data.buttons.length > 0) {
+                            showButtons(data.buttons);
+                            document.querySelector('.input-area').style.display = 'none';
+                        } else {
+                            document.querySelector('.input-area').style.display = 'flex';
+                        }
+
+                        // Start evaluation/improvement if requested
+                        if (data.action === 'start_improvement') {
+                            startImprovementProcess(data.params);
+                        } else if (data.action === 'start_evaluation') {
+                            startEvaluationProcess(data.params);
+                        }
+
+                    } catch (error) {
+                        removeTypingIndicator();
+                        addMessage('assistant', `❌ Error: ${error.message}`);
+                    } finally {
+                        if (!document.querySelector('.button-group')) {
+                            messageInput.disabled = false;
+                            sendButton.disabled = false;
+                            messageInput.focus();
+                        }
+                    }
+                };
+                buttonContainer.appendChild(button);
+            });
+
+            buttonGroupDiv.appendChild(buttonContainer);
+            chatContainer.appendChild(buttonGroupDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
         function addMessage(type, content) {
@@ -999,6 +1140,93 @@
                     });
                 }
 
+                // Show buttons if provided
+                if (data.buttons && data.buttons.length > 0) {
+                    showButtons(data.buttons);
+                    document.querySelector('.input-area').style.display = 'none';
+                } else {
+                    document.querySelector('.input-area').style.display = 'flex';
+                }
+
+            } catch (error) {
+                removeTypingIndicator();
+                addMessage('assistant', `❌ Error: ${error.message}`);
+            }
+        }
+
+        // Start improvement process (apply from report)
+        async function startImprovementProcess(params) {
+            try {
+                addMessage('assistant', '🔄 Starting improvement process...');
+                addTypingIndicator();
+
+                const formData = new FormData();
+
+                // Get files from conversation state (they were uploaded earlier)
+                if (pptxFileInput.files.length > 0) {
+                    formData.append('pptx_file', pptxFileInput.files[0]);
+                }
+                if (reportFileInput.files.length > 0) {
+                    formData.append('report_file', reportFileInput.files[0]);
+                }
+
+                formData.append('auto_apply', params.auto_apply);
+                formData.append('improvement_scope', params.improvement_scope);
+                formData.append('threshold', params.threshold);
+
+                const response = await fetch('/api/apply-from-report', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                removeTypingIndicator();
+
+                if (response.ok) {
+                    currentEvalId = data.eval_id;
+                    startPolling();
+                } else {
+                    addMessage('assistant', `❌ Error: ${data.error}`);
+                }
+            } catch (error) {
+                removeTypingIndicator();
+                addMessage('assistant', `❌ Error: ${error.message}`);
+            }
+        }
+
+        // Start evaluation process (full evaluation)
+        async function startEvaluationProcess(params) {
+            try {
+                addMessage('assistant', '🔍 Starting evaluation...');
+                addTypingIndicator();
+
+                const formData = new FormData();
+
+                if (pptxFileInput.files.length > 0) {
+                    formData.append('pptx_file', pptxFileInput.files[0]);
+                }
+
+                formData.append('apply_feedback', params.apply_feedback || false);
+                formData.append('auto_apply', params.auto_apply || false);
+                formData.append('improvement_scope', params.improvement_scope || 'both');
+                formData.append('threshold', params.threshold || 7.0);
+
+                const response = await fetch('/api/evaluate', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                removeTypingIndicator();
+
+                if (response.ok) {
+                    currentEvalId = data.eval_id;
+                    startPolling();
+                } else {
+                    addMessage('assistant', `❌ Error: ${data.error}`);
+                }
             } catch (error) {
                 removeTypingIndicator();
                 addMessage('assistant', `❌ Error: ${error.message}`);
@@ -1069,6 +1297,14 @@
 
         // Load config on page load
         loadConfig();
+        // Initialize with welcome message and buttons
+        addMessage('assistant', 'Welcome! I can help you with two tasks:');
+        showButtons([
+            {label: '📊 Evaluate Presentation', value: 'evaluate'},
+            {label: '✨ Apply Improvements', value: 'apply'}
+        ]);
+        document.querySelector('.input-area').style.display = 'none';
+
     </script>
 </body>
 </html>

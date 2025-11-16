@@ -6,7 +6,7 @@ The workflow coordinates the execution of all agents in the correct order.
 """
 
 import logging
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Optional
 
 from langgraph.graph import StateGraph, END
 
@@ -69,6 +69,7 @@ def run_evaluation(
     threshold: float = 7.0,
     auto_apply: bool = False,
     improvement_scope: str = "both",
+    progress_callback: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Run the complete lecture evaluation workflow.
@@ -80,6 +81,7 @@ def run_evaluation(
         threshold: Score threshold for improvements (default: 7.0)
         auto_apply: If True, automatically apply all improvements without approval
         improvement_scope: What to improve - 'both', 'content', or 'notes' (default: 'both')
+        progress_callback: Optional callback function to report progress messages
 
     Returns:
         Final state dictionary containing all evaluation results
@@ -87,12 +89,18 @@ def run_evaluation(
     Raises:
         Exception: If any step in the workflow fails
     """
-    logger.info("=" * 80)
-    logger.info("LECTURE EVALUATION WORKFLOW - STARTING")
-    logger.info("=" * 80)
-    logger.info(f"Input file: {pptx_path}")
+    def report_progress(msg: str):
+        """Helper to report progress via callback and logger."""
+        logger.info(msg)
+        if progress_callback:
+            progress_callback(msg)
+
+    report_progress("=" * 80)
+    report_progress("LECTURE EVALUATION WORKFLOW - STARTING")
+    report_progress("=" * 80)
+    report_progress(f"Input file: {pptx_path}")
     if output_path:
-        logger.info(f"Output file: {output_path}")
+        report_progress(f"Output file: {output_path}")
     logger.info("")
 
     # Create initial state
@@ -126,11 +134,11 @@ def run_evaluation(
             raise Exception(f"Workflow error: {final_state['error']}")
 
         logger.info("")
-        logger.info("=" * 80)
-        logger.info("LECTURE EVALUATION WORKFLOW - COMPLETED")
-        logger.info("=" * 80)
-        logger.info(f"Evaluated {len(final_state.get('slides', []))} slides")
-        logger.info(f"Report saved to: {final_state.get('report_file_path')}")
+        report_progress("=" * 80)
+        report_progress("LECTURE EVALUATION WORKFLOW - COMPLETED")
+        report_progress("=" * 80)
+        report_progress(f"✅ Evaluated {len(final_state.get('slides', []))} slides")
+        report_progress(f"📝 Report saved to: {final_state.get('report_file_path')}")
         logger.info("")
         logger.info("Token Usage Summary:")
         logger.info(f"  Input tokens:  {final_state.get('total_input_tokens', 0):,}")
@@ -141,9 +149,9 @@ def run_evaluation(
         # Apply improvements if requested
         if apply_feedback:
             logger.info("")
-            logger.info("=" * 80)
-            logger.info("APPLYING IMPROVEMENTS TO SLIDES")
-            logger.info("=" * 80)
+            report_progress("=" * 80)
+            report_progress("APPLYING IMPROVEMENTS TO SLIDES")
+            report_progress("=" * 80)
 
             from .improvement_applicator import ImprovementApplicator
 
@@ -155,6 +163,7 @@ def run_evaluation(
                 auto_apply=auto_apply,
                 improvement_scope=improvement_scope,
                 state=final_state,
+                progress_callback=progress_callback,
             )
 
             try:
@@ -187,6 +196,7 @@ def apply_improvements_from_report(
     threshold: float = 7.0,
     auto_apply: bool = False,
     improvement_scope: str = "both",
+    progress_callback: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Apply improvements to a presentation using an existing evaluation report.
@@ -197,6 +207,7 @@ def apply_improvements_from_report(
         threshold: Score threshold for improvements (default: 7.0)
         auto_apply: If True, automatically apply all improvements without approval
         improvement_scope: What to improve - 'both', 'content', or 'notes' (default: 'both')
+        progress_callback: Optional callback function to report progress messages
 
     Returns:
         Dictionary with improvement results
@@ -204,13 +215,19 @@ def apply_improvements_from_report(
     Raises:
         Exception: If loading or applying improvements fails
     """
-    logger.info("=" * 80)
-    logger.info("APPLYING IMPROVEMENTS FROM REPORT")
-    logger.info("=" * 80)
-    logger.info(f"PPTX file: {pptx_path}")
-    logger.info(f"Report file: {report_path}")
-    logger.info(f"Threshold: {threshold}")
-    logger.info(f"Auto-apply: {auto_apply}")
+    def report_progress(msg: str):
+        """Helper to report progress via callback and logger."""
+        logger.info(msg)
+        if progress_callback:
+            progress_callback(msg)
+
+    report_progress("=" * 80)
+    report_progress("APPLYING IMPROVEMENTS FROM REPORT")
+    report_progress("=" * 80)
+    report_progress(f"PPTX file: {pptx_path}")
+    report_progress(f"Report file: {report_path}")
+    report_progress(f"Threshold: {threshold}")
+    report_progress(f"Auto-apply: {auto_apply}")
     logger.info("")
 
     try:
@@ -223,7 +240,7 @@ def apply_improvements_from_report(
         if not evaluations:
             raise Exception("No slide evaluations found in report")
 
-        logger.info(f"Loaded {len(evaluations)} slide evaluations from report")
+        report_progress(f"📄 Loaded {len(evaluations)} slide evaluations from report")
 
         # Load slides from PPTX
         from .pptx_loader import PPTXLoader
@@ -231,7 +248,7 @@ def apply_improvements_from_report(
         pptx_loader = PPTXLoader(pptx_path)
         slides = pptx_loader.extract_slides()
 
-        logger.info(f"Loaded {len(slides)} slides from PPTX")
+        report_progress(f"📊 Loaded {len(slides)} slides from PPTX")
 
         # Create state for token tracking
         state = {
@@ -243,6 +260,8 @@ def apply_improvements_from_report(
         # Apply improvements
         from .improvement_applicator import ImprovementApplicator
 
+        report_progress("🔧 Starting improvement process...")
+
         applicator = ImprovementApplicator(
             pptx_path=pptx_path,
             slides=slides,
@@ -251,6 +270,7 @@ def apply_improvements_from_report(
             auto_apply=auto_apply,
             improvement_scope=improvement_scope,
             state=state,
+            progress_callback=progress_callback,
         )
 
         improved_pptx_path = applicator.process_slides()

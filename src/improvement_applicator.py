@@ -31,6 +31,7 @@ class ImprovementApplicator:
         auto_apply: bool = False,
         improvement_scope: str = "both",
         state: Optional[Dict[str, Any]] = None,
+        progress_callback: Optional[Any] = None,
     ):
         """
         Initialize the improvement applicator.
@@ -43,6 +44,7 @@ class ImprovementApplicator:
             auto_apply: If True, auto-accept all improvements. If False, ask for approval.
             improvement_scope: What to improve - 'both', 'content', or 'notes'
             state: Optional state dictionary for token tracking
+            progress_callback: Optional callback function for progress reporting
         """
         self.pptx_path = pptx_path
         self.slides = slides
@@ -51,6 +53,7 @@ class ImprovementApplicator:
         self.auto_apply = auto_apply
         self.improvement_scope = improvement_scope
         self.state = state
+        self.progress_callback = progress_callback
 
         self.llm_client = LLMClient(state=state)
         self.pptx_editor = PPTXEditor(pptx_path)
@@ -180,34 +183,59 @@ class ImprovementApplicator:
             improve_notes: Whether to improve notes
 
         Returns:
-            True if successful, False otherwise
+            True if at least one improvement was applied successfully, False if all failed
         """
         try:
+            content_success = True
+            notes_success = True
+
             # Apply content improvements
             if improve_content:
-                success = self.pptx_editor.update_slide_content(
+                content_success = self.pptx_editor.update_slide_content(
                     slide_index=slide.index,
                     new_title=improvement.improved_title if improvement.improved_title else slide.title,
                     new_body=improvement.improved_body if improvement.improved_body else slide.body_text,
                 )
-                if not success:
-                    logger.warning(f"Failed to update content for slide {slide.index}")
-                    return False
+                if not content_success:
+                    logger.warning(f"Failed to update content for slide {slide.index + 1}")
 
             # Apply notes improvements
             if improve_notes and improvement.improved_notes:
-                success = self.pptx_editor.update_slide_notes(
+                notes_success = self.pptx_editor.update_slide_notes(
                     slide_index=slide.index,
                     new_notes=improvement.improved_notes,
                 )
-                if not success:
-                    logger.warning(f"Failed to update notes for slide {slide.index}")
-                    return False
+                if not notes_success:
+                    logger.warning(f"Failed to update notes for slide {slide.index + 1} (slide may not support notes)")
 
+            # Determine success based on what we tried to do
+            # Case 1: Both content and notes - at least one must succeed
+            if improve_content and improve_notes:
+                if content_success or notes_success:
+                    return True  # At least one succeeded
+                else:
+                    return False  # Both failed
+
+            # Case 2: Content only - content must succeed
+            elif improve_content:
+                return content_success
+
+            # Case 3: Notes only
+            elif improve_notes:
+                # If notes failed, it's likely because the slide doesn't support notes (title slides, etc.)
+                # In this case, we log a warning but don't count it as a critical error
+                # The slide will be counted as "skipped" rather than "failed"
+                if not notes_success:
+                    logger.info(f"  Slide {slide.index + 1} does not support speaker notes - skipping")
+                    if self.progress_callback:
+                        self.progress_callback(f"  ⚠️ Slide {slide.index + 1} does not support speaker notes")
+                return notes_success
+
+            # Case 4: Nothing to improve (shouldn't happen)
             return True
 
         except Exception as e:
-            logger.error(f"Error applying improvements to slide {slide.index}: {e}", exc_info=True)
+            logger.error(f"Error applying improvements to slide {slide.index + 1}: {e}", exc_info=True)
             return False
 
     def process_slides(self) -> str:
@@ -219,21 +247,47 @@ class ImprovementApplicator:
         """
         logger.info(f"Starting improvement process (threshold: {self.threshold}, auto-apply: {self.auto_apply})")
 
+        # Count slides that need improvement
+        slides_to_improve = 0
+        for slide in self.slides:
+            evaluation = self.evaluations.get(slide.index)
+            if evaluation:
+                improve_content, improve_notes = self.should_improve_slide(evaluation)
+                if improve_content or improve_notes:
+                    slides_to_improve += 1
+
+        if self.progress_callback:
+            self.progress_callback(f"📊 Found {slides_to_improve} slides that need improvement (threshold: {self.threshold})")
+
+        logger.info(f"Found {slides_to_improve} slides to improve out of {len(self.slides)} total slides")
+
         for slide in self.slides:
             evaluation = self.evaluations.get(slide.index)
             if not evaluation:
-                logger.debug(f"Skipping slide {slide.index} - no evaluation found")
+                logger.debug(f"Skipping slide {slide.index + 1} - no evaluation found")
                 continue
 
             # Check if slide needs improvement
             improve_content, improve_notes = self.should_improve_slide(evaluation)
 
             if not improve_content and not improve_notes:
-                logger.debug(f"Skipping slide {slide.index} - scores above threshold")
+                logger.debug(f"Skipping slide {slide.index + 1} - scores above threshold")
+                if self.progress_callback:
+                    content_score = f"{evaluation.average_slide_score:.1f}" if evaluation.average_slide_score is not None else "N/A"
+                    notes_score = f"{evaluation.average_notes_score:.1f}" if evaluation.average_notes_score is not None else "N/A"
+                    self.progress_callback(f"⏭️ Skipping slide {slide.index + 1}: {slide.title or 'Untitled'} (scores: {content_score}/{notes_score}) - above threshold")
                 continue
 
             logger.info(f"Processing slide {slide.index + 1}: {slide.title or 'Untitled'}")
-            logger.info(f"  Content score: {evaluation.average_slide_score:.1f}, Notes score: {evaluation.average_notes_score:.1f}")
+            content_score_log = f"{evaluation.average_slide_score:.1f}" if evaluation.average_slide_score is not None else "N/A"
+            notes_score_log = f"{evaluation.average_notes_score:.1f}" if evaluation.average_notes_score is not None else "N/A"
+            logger.info(f"  Content score: {content_score_log}, Notes score: {notes_score_log}")
+
+            # Report progress to web interface
+            if self.progress_callback:
+                content_score = f"{evaluation.average_slide_score:.1f}" if evaluation.average_slide_score is not None else "N/A"
+                notes_score = f"{evaluation.average_notes_score:.1f}" if evaluation.average_notes_score is not None else "N/A"
+                self.progress_callback(f"🔧 Processing slide {slide.index + 1}: {slide.title or 'Untitled'} (scores: {content_score}/{notes_score})")
 
             try:
                 # Track tokens before this slide
@@ -241,6 +295,8 @@ class ImprovementApplicator:
 
                 # Generate improvements using LLM
                 logger.info(f"  Generating improvements for slide {slide.index + 1}...")
+                if self.progress_callback:
+                    self.progress_callback(f"  ✍️ Generating improvements...")
                 improvement = self.llm_client.improve_slide(
                     slide=slide,
                     content_feedback=evaluation.slide_feedback_md,
@@ -267,9 +323,13 @@ class ImprovementApplicator:
                     if self.apply_improvement(slide, improvement, improve_content, improve_notes):
                         self.improvements_applied += 1
                         logger.info(f"  Applied improvements to slide {slide.index + 1}")
+                        if self.progress_callback:
+                            self.progress_callback(f"  ✅ Applied improvements to slide {slide.index + 1}")
                     else:
                         self.errors += 1
                         logger.error(f"  Failed to apply improvements to slide {slide.index + 1}")
+                        if self.progress_callback:
+                            self.progress_callback(f"  ❌ Failed to apply improvements to slide {slide.index + 1}")
                 elif choice == 'reject':
                     self.improvements_rejected += 1
                     logger.info(f"  Rejected improvements for slide {slide.index + 1}")

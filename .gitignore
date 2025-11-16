@@ -55,3 +55,12 @@ htmlcov/
 *.tmp
 tmp/
 temp/
+
+# Service documentation with potentially sensitive deployment info
+RUNNING_SERVICE.md
+cloudflare-tunnel-guide.md
+
+# Service runtime files
+web.pid
+web.log
+uploads/

@@ -246,7 +246,7 @@ def handle_message():
             }
 
         state = conversation_states[session_id]
-        response = {"messages": []}
+        response = {"messages": [], "buttons": None}
 
         # Parse message based on current step
         if state["step"] == "initial":
@@ -272,23 +272,35 @@ def handle_message():
             else:
                 response["messages"].append({
                     "type": "assistant",
-                    "content": "I can help you:\n\n• **Evaluate** a presentation - Full analysis with KPIs and feedback\n• **Apply improvements** from an existing report\n\nWhat would you like to do?"
+                    "content": "I can help you with two tasks:"
                 })
+                response["buttons"] = [
+                    {"label": "📊 Evaluate Presentation", "value": "evaluate"},
+                    {"label": "✨ Apply Improvements", "value": "apply"}
+                ]
 
         elif state["step"] == "ask_apply_improvements":
-            # After evaluation, ask if they want to apply improvements
+            # After upload, ask if they want to apply improvements
             if any(word in message for word in ["yes", "sure", "okay", "apply", "improve"]):
                 state["step"] = "ask_auto_apply"
                 response["messages"].append({
                     "type": "assistant",
-                    "content": "Would you like me to **auto-apply** all improvements, or would you prefer to **review each** one?"
+                    "content": "How should I handle the improvements?"
                 })
+                response["buttons"] = [
+                    {"label": "🤖 Auto-apply All", "value": "auto"},
+                    {"label": "👁️ Review Each One", "value": "manual"}
+                ]
             else:
-                response["messages"].append({
-                    "type": "assistant",
-                    "content": "No problem! Your evaluation report is ready for download. Is there anything else I can help you with?"
-                })
-                state["step"] = "initial"
+                # User just wants evaluation, no improvements
+                response["action"] = "start_evaluation"
+                response["params"] = {
+                    "apply_feedback": False,
+                    "auto_apply": False,
+                    "improvement_scope": "both",
+                    "threshold": state.get("threshold", 7.0),
+                }
+                state["step"] = "processing"
 
         elif state["step"] == "ask_auto_apply":
             if any(word in message for word in ["auto", "all", "automatic", "yes"]):
@@ -299,8 +311,13 @@ def handle_message():
             state["step"] = "ask_scope"
             response["messages"].append({
                 "type": "assistant",
-                "content": "What should I improve?\n\n• **Both** - slide content and speaker notes\n• **Content** - only slide content\n• **Notes** - only speaker notes"
+                "content": "What should I improve?"
             })
+            response["buttons"] = [
+                {"label": "📝 Both Content & Notes", "value": "both"},
+                {"label": "📄 Content Only", "value": "content"},
+                {"label": "🗣️ Notes Only", "value": "notes"}
+            ]
 
         elif state["step"] == "ask_scope":
             if "both" in message:
@@ -312,13 +329,51 @@ def handle_message():
             else:
                 state["improvement_scope"] = "both"  # Default
 
-            # Start applying improvements
-            response["action"] = "start_improvement"
-            response["params"] = {
-                "auto_apply": state["auto_apply"],
-                "improvement_scope": state["improvement_scope"],
-                "threshold": state["threshold"],
-            }
+            # Ask about threshold
+            state["step"] = "ask_threshold"
+            response["messages"].append({
+                "type": "assistant",
+                "content": "What **KPI score threshold** should I use? Slides with scores **below this** will be improved."
+            })
+            response["buttons"] = [
+                {"label": "6.0 - Lenient", "value": "6"},
+                {"label": "7.0 - Balanced (Recommended)", "value": "7"},
+                {"label": "8.0 - Strict", "value": "8"},
+                {"label": "9.0 - Very Strict", "value": "9"}
+            ]
+
+        elif state["step"] == "ask_threshold":
+            # Try to parse threshold from message
+            import re
+            numbers = re.findall(r'\d+\.?\d*', message)
+            if numbers:
+                try:
+                    threshold = float(numbers[0])
+                    if 0 <= threshold <= 10:
+                        state["threshold"] = threshold
+                    else:
+                        state["threshold"] = 7.0  # Default if out of range
+                except ValueError:
+                    state["threshold"] = 7.0  # Default if parse fails
+            else:
+                state["threshold"] = 7.0  # Default if no number found
+
+            # Start applying improvements based on mode
+            if state["mode"] == "apply_report":
+                response["action"] = "start_improvement"
+                response["params"] = {
+                    "auto_apply": state["auto_apply"],
+                    "improvement_scope": state["improvement_scope"],
+                    "threshold": state["threshold"],
+                }
+            else:  # evaluate mode with improvements
+                response["action"] = "start_evaluation"
+                response["params"] = {
+                    "apply_feedback": True,
+                    "auto_apply": state["auto_apply"],
+                    "improvement_scope": state["improvement_scope"],
+                    "threshold": state["threshold"],
+                }
             state["step"] = "processing"
 
         return jsonify(response)
@@ -372,15 +427,23 @@ def handle_upload():
         if state["mode"] == "evaluate" and state["pptx_file"]:
             response["messages"].append({
                 "type": "assistant",
-                "content": f"Perfect! I've received **{state['pptx_filename']}**.\n\nWould you like me to apply improvements automatically, or just provide the evaluation report?"
+                "content": f"Perfect! I've received **{state['pptx_filename']}**.\n\nWhat would you like me to do?"
             })
-            state["step"] = "ask_if_apply"
+            response["buttons"] = [
+                {"label": "✨ Apply Improvements", "value": "yes"},
+                {"label": "📝 Just Report", "value": "no"}
+            ]
+            state["step"] = "ask_apply_improvements"
 
         elif state["mode"] == "apply_report" and state["pptx_file"] and state["report_file"]:
             response["messages"].append({
                 "type": "assistant",
-                "content": f"Great! I've received:\n• **{state['pptx_filename']}**\n• **{state['report_filename']}**\n\nWould you like me to **auto-apply** all improvements, or **review each** one?"
+                "content": f"Great! I've received:\n• **{state['pptx_filename']}**\n• **{state['report_filename']}**\n\nHow should I handle the improvements?"
             })
+            response["buttons"] = [
+                {"label": "🤖 Auto-apply All", "value": "auto"},
+                {"label": "👁️ Review Each One", "value": "manual"}
+            ]
             state["step"] = "ask_auto_apply"
 
         return jsonify(response)
@@ -440,6 +503,9 @@ def apply_from_report():
         # Create evaluation ID
         eval_id = f"apply_{timestamp}"
 
+        # Get session configuration before starting thread
+        config = get_session_config()
+
         # Store evaluation info
         evaluations[eval_id] = {
             "status": "running",
@@ -452,13 +518,25 @@ def apply_from_report():
         # Run apply-from-report in background thread
         def run_apply():
             try:
-                # Apply session configuration
-                apply_session_config()
+                # Apply configuration to environment (without accessing session)
+                os.environ["LLM_PROVIDER"] = config["provider"]
+                if config["provider"] == "openai":
+                    os.environ["OPENAI_API_KEY"] = config["openai_api_key"]
+                    os.environ["OPENAI_MODEL"] = config["openai_model"]
+                else:
+                    os.environ["OLLAMA_MODEL"] = config["ollama_model"]
 
                 evaluations[eval_id]["messages"].append({
                     "type": "assistant",
                     "content": f"🔄 Applying improvements from **{report_filename}** to **{pptx_filename}**..."
                 })
+
+                # Create progress callback to report to frontend
+                def progress_callback(msg: str):
+                    evaluations[eval_id]["messages"].append({
+                        "type": "assistant",
+                        "content": msg
+                    })
 
                 result = apply_improvements_from_report(
                     pptx_path=str(pptx_filepath),
@@ -466,6 +544,7 @@ def apply_from_report():
                     threshold=threshold,
                     auto_apply=auto_apply,
                     improvement_scope=improvement_scope,
+                    progress_callback=progress_callback,
                 )
 
                 # Format results
@@ -575,6 +654,9 @@ def evaluate():
         # Create evaluation ID
         eval_id = f"eval_{timestamp}"
 
+        # Get session configuration before starting thread
+        config = get_session_config()
+
         # Store evaluation info
         evaluations[eval_id] = {
             "status": "running",
@@ -587,13 +669,25 @@ def evaluate():
         # Run evaluation in background thread
         def run_eval():
             try:
-                # Apply session configuration
-                apply_session_config()
+                # Apply configuration to environment (without accessing session)
+                os.environ["LLM_PROVIDER"] = config["provider"]
+                if config["provider"] == "openai":
+                    os.environ["OPENAI_API_KEY"] = config["openai_api_key"]
+                    os.environ["OPENAI_MODEL"] = config["openai_model"]
+                else:
+                    os.environ["OLLAMA_MODEL"] = config["ollama_model"]
 
                 evaluations[eval_id]["messages"].append({
                     "type": "assistant",
                     "content": f"🔍 Starting evaluation of **{filename}**..."
                 })
+
+                # Create progress callback to report to frontend
+                def progress_callback(msg: str):
+                    evaluations[eval_id]["messages"].append({
+                        "type": "assistant",
+                        "content": msg
+                    })
 
                 final_state = run_evaluation(
                     pptx_path=str(filepath),
@@ -602,6 +696,7 @@ def evaluate():
                     threshold=threshold,
                     auto_apply=auto_apply,
                     improvement_scope=improvement_scope,
+                    progress_callback=progress_callback,
                 )
 
                 # Format results

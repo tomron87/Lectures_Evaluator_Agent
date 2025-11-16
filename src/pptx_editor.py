@@ -144,7 +144,12 @@ class PPTXEditor:
                     run.font.size = original_font.size
                     run.font.bold = original_font.bold
                     run.font.italic = original_font.italic
-                    run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
+                    # Only set color if it has an rgb property
+                    try:
+                        if original_font.color.rgb:
+                            run.font.color.rgb = original_font.color.rgb
+                    except AttributeError:
+                        pass  # Color doesn't have rgb property (_NoneColor)
 
                 # Set text direction
                 if is_rtl:
@@ -214,7 +219,12 @@ class PPTXEditor:
                             run.font.size = original_font.size
                             run.font.bold = original_font.bold
                             run.font.italic = original_font.italic
-                            run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
+                            # Only set color if it has an rgb property
+                            try:
+                                if original_font.color.rgb:
+                                    run.font.color.rgb = original_font.color.rgb
+                            except AttributeError:
+                                pass  # Color doesn't have rgb property (_NoneColor)
 
                         # Set bullet and alignment
                         p.level = original_level
@@ -296,7 +306,12 @@ class PPTXEditor:
                 run.font.size = original_font.size
                 run.font.bold = original_font.bold
                 run.font.italic = original_font.italic
-                run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
+                # Only set color if it has an rgb property
+                try:
+                    if original_font.color.rgb:
+                        run.font.color.rgb = original_font.color.rgb
+                except AttributeError:
+                    pass  # Color doesn't have rgb property (_NoneColor)
 
             # Set text direction for RTL
             if is_rtl:

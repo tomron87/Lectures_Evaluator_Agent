@@ -1,10 +1,10 @@
 # Lecture Slides Evaluator
 
-A multi-agent Python application that uses **LangGraph** and **OpenAI API** to automatically evaluate the quality of PowerPoint lecture presentations.
+A multi-agent Python application that uses **LangGraph** and **OpenAI/Ollama** to automatically evaluate and improve the quality of PowerPoint lecture presentations. Features both a **web interface** and **CLI**.
 
 ## Overview
 
-This tool performs a comprehensive evaluation of PowerPoint lecture presentations at three levels:
+This tool performs comprehensive evaluation of PowerPoint lecture presentations at three levels:
 
 1. **Slide Content** - Individual slide text, structure, and pedagogical effectiveness
 2. **Speaker Notes** - Quality of presenter scripts and oral delivery preparation
@@ -15,18 +15,63 @@ The evaluation provides:
 - **Quantitative scores** (1-10) across 18 specialized Key Performance Indicators (KPIs)
 - **Qualitative feedback** with actionable recommendations for each slide and the presentation as a whole
 - **Comprehensive markdown report** for easy review and sharing
+- **AI-powered improvements** that can be applied directly to your slides
+- **Interactive web interface** with conversational guidance
+- **Real-time progress tracking** during evaluation and improvement
 
-The system uses a multi-agent architecture built with LangGraph, where specialized agents handle different aspects of the evaluation process.
+The system uses a multi-agent architecture built with LangGraph, where specialized agents handle different aspects of the evaluation and improvement process.
+
+## Quick Start
+
+```bash
+# 1. Install dependencies
+pip install -e .
+
+# 2. Set up your API key (or use Ollama for free local LLM)
+cp .env.example .env
+# Edit .env and add your OPENAI_API_KEY
+
+# 3. Start the web interface
+python3 web.py
+
+# 4. Open your browser to http://localhost:5000
+
+# Or use the CLI
+python main.py --pptx-path your_presentation.pptx
+```
+
+See detailed installation instructions below.
 
 ## Features
 
+### Core Capabilities
 - **Three-Level Evaluation**: Analyzes individual slides, speaker notes, AND the presentation as a whole
 - **Automated Content Analysis**: Evaluates slide text, structure, pedagogical effectiveness, and cognitive load
 - **Speaker Notes Review**: Assesses oral clarity, alignment with slides, engagement, and pacing
 - **Presentation-Level Assessment**: Holistic evaluation of coherence, flow, narrative arc, and learning objectives
-- **Multi-Language Support**: Handles UTF-8 text including Hebrew, English, and other languages
+- **Multi-Language Support**: Handles UTF-8 text including Hebrew, English, and RTL languages
 - **Structured Evaluation**: Consistent scoring across 18 specialized KPIs
 - **Detailed Reporting**: Generates professional markdown reports with tables and actionable feedback
+
+### AI-Powered Improvements
+- **Automatic Slide Enhancement**: AI rewrites slide titles, content, and speaker notes based on evaluation feedback
+- **Configurable Threshold**: Only improve slides scoring below your chosen KPI threshold (e.g., 7.0/10)
+- **Selective Improvements**: Choose to improve content only, notes only, or both
+- **Manual Review Mode**: Preview and approve/reject each improvement before applying
+- **Auto-Apply Mode**: Automatically apply all improvements for faster workflow
+- **RTL Language Support**: Proper handling of Hebrew and other right-to-left languages in improvements
+
+### Web Interface
+- **Interactive Chat UI**: Conversational interface with button-based navigation
+- **Real-time Progress**: Live updates during evaluation and improvement processes
+- **Drag & Drop Upload**: Easy file uploads with visual feedback
+- **Dynamic Model Selection**: Fetch and select from available OpenAI models in real-time
+- **Session-Based Configuration**: Per-session LLM provider and model settings
+- **Run in Background**: Service mode for continuous availability (see `RUNNING_SERVICE.md`)
+
+### CLI Interface
+- **Command-Line Access**: Full functionality available via terminal
+- **Batch Processing**: Evaluate multiple presentations programmatically
 - **Extensible Architecture**: Easy to add new KPIs or customize evaluation criteria
 
 ## KPI Framework
@@ -228,9 +273,63 @@ ollama run llama3.1:8b "Hello, how are you?"
 
 ## Usage
 
-### Basic Usage
+The tool offers two interfaces: a **web interface** (recommended for most users) and a **CLI** (for automation and scripting).
 
-Evaluate a PowerPoint presentation (works with both OpenAI and Ollama):
+### Web Interface (Recommended)
+
+**Start the web server:**
+
+```bash
+python3 web.py
+```
+
+Or specify a custom port:
+
+```bash
+PORT=8080 python3 web.py
+```
+
+Then open your browser to:
+```
+http://localhost:5000
+```
+(or the port you specified)
+
+**Web Interface Features:**
+- 🎯 **Button-based navigation** - No need to guess what to type
+- 📊 **Two main workflows:**
+  - **Evaluate Presentation** - Analyze slides and optionally apply improvements
+  - **Apply Improvements** - Apply changes from an existing evaluation report
+- ⚙️ **Interactive configuration:**
+  - Choose between auto-apply or manual review of improvements
+  - Select improvement scope (content, notes, or both)
+  - Set KPI threshold (6.0 - 9.0)
+- 📈 **Real-time progress** - Watch as each slide is processed
+- 🔄 **Live updates** - See improvements being generated and applied
+- 💾 **Download results** - Get your evaluation report and improved presentation
+
+**Running in Background:**
+
+For continuous availability, run the service in the background. See `RUNNING_SERVICE.md` for detailed instructions:
+
+```bash
+# Quick start (port 8080, background)
+PORT=8080 nohup python3 web.py > web.log 2>&1 &
+echo $! > web.pid
+
+# Stop the service later
+kill $(cat web.pid)
+```
+
+See `RUNNING_SERVICE.md` for full details on running as a service, monitoring, and troubleshooting.
+
+---
+
+### CLI (Command Line)
+
+The CLI provides full functionality for automation and scripting.
+
+**Basic Evaluation:**
 
 ```bash
 python main.py --pptx-path path/to/your/lecture.pptx
@@ -242,59 +341,88 @@ This will:
 3. Generate an overall summary
 4. Create a markdown report (auto-named with timestamp)
 
-The tool automatically uses the provider configured in your `.env` file.
-
-### Specify Output Path
+**Evaluate and Apply Improvements:**
 
 ```bash
+# Auto-apply all improvements to slides scoring below 7.0
+python main.py --pptx-path lecture.pptx --apply-feedback --auto-apply --threshold 7.0
+
+# Review each improvement before applying
+python main.py --pptx-path lecture.pptx --apply-feedback --threshold 7.0
+
+# Improve only speaker notes
+python main.py --pptx-path lecture.pptx --apply-feedback --auto-apply --improvement-scope notes
+```
+
+**Apply Improvements from Existing Report:**
+
+```bash
+# Apply improvements from a previous evaluation
+python main.py --pptx-path lecture.pptx --apply-from-report evaluation.md --auto-apply --threshold 7.0
+```
+
+**Other Options:**
+
+```bash
+# Specify output path
 python main.py --pptx-path lecture.pptx --output my_evaluation.md
-```
 
-### Verbose Logging
-
-```bash
+# Verbose logging
 python main.py --pptx-path lecture.pptx --verbose
-```
 
-### View Workflow
-
-Display the multi-agent workflow structure:
-
-```bash
+# View workflow structure
 python main.py --show-workflow
-```
 
-### CLI Help
-
-```bash
+# Get help
 python main.py --help
 ```
+
+**CLI Parameters:**
+- `--pptx-path`: Path to PowerPoint file (required)
+- `--output`: Output markdown report path (optional)
+- `--apply-feedback`: Apply AI improvements based on evaluation
+- `--apply-from-report`: Apply improvements from existing report file
+- `--auto-apply`: Automatically apply all improvements without prompts
+- `--threshold`: KPI score threshold for improvements (default: 7.0)
+- `--improvement-scope`: What to improve - `both`, `content`, or `notes` (default: `both`)
+- `--verbose`: Enable debug logging
+- `--show-workflow`: Display the workflow graph
 
 ## Project Structure
 
 ```
 Lecture_Slides_Evaluator/
-├── main.py                 # CLI entry point
-├── pyproject.toml          # Project dependencies
-├── .env.example            # Environment variables template
-├── README.md               # This file
+├── main.py                      # CLI entry point
+├── web.py                       # Web server (Flask)
+├── pyproject.toml               # Project dependencies
+├── .env.example                 # Environment variables template
+├── README.md                    # This file
+├── RUNNING_SERVICE.md           # Guide for running web service in background
+├── templates/
+│   └── index.html               # Web interface (conversational UI)
 └── src/
-    ├── models.py           # Pydantic data models (State, Slide, Evaluation)
-    ├── pptx_loader.py      # PowerPoint file parser
-    ├── kpi_definitions.py  # Evaluation rubric and KPI definitions
-    ├── llm_client.py       # OpenAI API wrapper with structured output
-    ├── workflow.py         # LangGraph workflow orchestration
-    └── agents/             # Individual LangGraph agent nodes
-        ├── pptx_loader_agent.py       # Extracts slides from PPTX
-        ├── rubric_designer_agent.py   # Defines evaluation KPIs
-        ├── slide_evaluator_agent.py   # Evaluates content & notes
-        ├── summary_agent.py            # Generates overall summary
-        └── report_agent.py             # Creates markdown report
+    ├── models.py                # Pydantic data models (State, Slide, Evaluation)
+    ├── pptx_loader.py           # PowerPoint file parser
+    ├── pptx_editor.py           # PowerPoint file editor (applies improvements)
+    ├── kpi_definitions.py       # Evaluation rubric and KPI definitions
+    ├── llm_client.py            # LLM API wrapper (OpenAI/Ollama)
+    ├── ollama_helper.py         # Ollama detection and utilities
+    ├── workflow.py              # LangGraph workflow orchestration
+    ├── improvement_applicator.py # Applies AI improvements to slides
+    ├── report_parser.py         # Parses evaluation reports
+    └── agents/                  # Individual LangGraph agent nodes
+        ├── pptx_loader_agent.py        # Extracts slides from PPTX
+        ├── rubric_designer_agent.py    # Defines evaluation KPIs
+        ├── slide_evaluator_agent.py    # Evaluates content & notes
+        ├── summary_agent.py             # Generates overall summary
+        └── report_agent.py              # Creates markdown report
 ```
 
 ## Architecture
 
 The system uses a **multi-agent architecture** built with LangGraph:
+
+### Evaluation Workflow
 
 ```
 ┌─────────────────┐
@@ -303,13 +431,13 @@ The system uses a **multi-agent architecture** built with LangGraph:
          │
          ▼
 ┌─────────────────┐
-│ Rubric Designer │  Define KPIs
+│ Rubric Designer │  Define KPIs (18 total)
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
 │ Slide Evaluator │  Evaluate each slide (content + notes)
-└────────┬────────┘  Uses OpenAI API with structured output
+└────────┬────────┘  Uses LLM API with structured output
          │
          ▼
 ┌─────────────────┐
@@ -322,13 +450,54 @@ The system uses a **multi-agent architecture** built with LangGraph:
 └─────────────────┘  With presentation & per-slide evaluations
 ```
 
+### Improvement Workflow (Optional)
+
+```
+┌──────────────────┐
+│  Report Parser   │  Extract evaluations from existing report
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Improvement      │  For each slide scoring below threshold:
+│ Applicator       │  1. Generate improved content using LLM
+└────────┬─────────┘  2. Apply RTL/language detection
+         │           3. Update PPTX with improvements
+         ▼
+┌──────────────────┐
+│  PPTX Editor     │  Save improved presentation
+└──────────────────┘  Preserves formatting, handles RTL text
+```
+
+### Web Interface Architecture
+
+```
+┌──────────────────┐
+│   Browser        │  Button-based conversational UI
+└────────┬─────────┘
+         │ HTTP/JSON
+         ▼
+┌──────────────────┐
+│   Flask Server   │  Session-based conversation state
+│   (web.py)       │  Handles file uploads, triggers workflows
+└────────┬─────────┘
+         │
+         ├──────────► Evaluation Workflow
+         │
+         └──────────► Improvement Workflow
+```
+
 ### Key Components
 
 1. **State Management**: Shared `EvaluationState` passed between agents
 2. **PPTX Extraction**: Uses `python-pptx` to parse slides and notes
-3. **LLM Evaluation**: OpenAI API with structured JSON responses (Pydantic models)
-4. **LangGraph Orchestration**: Sequential workflow with clear agent responsibilities
-5. **Report Generation**: Markdown tables and formatted feedback
+3. **PPTX Editing**: Uses `python-pptx` to update slides with improvements
+4. **LLM Integration**: Supports OpenAI (cloud) and Ollama (local) with structured JSON output
+5. **LangGraph Orchestration**: Sequential workflow with clear agent responsibilities
+6. **Report Generation**: Markdown tables and formatted feedback
+7. **Improvement Engine**: AI-powered content enhancement with threshold-based filtering
+8. **RTL Language Support**: Proper handling of Hebrew and other right-to-left languages
+9. **Web Server**: Flask-based conversational interface with real-time progress
 
 ## Output Format
 
@@ -534,7 +703,10 @@ Suggestions and improvements are welcome! Consider:
 - Supporting additional file formats (Google Slides, Keynote)
 - Implementing parallel slide evaluation for faster processing
 - Adding visualization of scores over slides
-- Creating a web interface
+- Enhancing the web interface with more features
+- Adding authentication and user management for multi-user deployments
+- Creating a REST API for programmatic access
+- Adding support for more LLM providers (Anthropic Claude, Google Gemini, etc.)
 
 ## Acknowledgments
 
@@ -542,8 +714,11 @@ Built with:
 - [LangGraph](https://github.com/langchain-ai/langgraph) - Multi-agent orchestration
 - [LangChain](https://github.com/langchain-ai/langchain) - LLM framework
 - [OpenAI](https://openai.com) - GPT models for evaluation
-- [python-pptx](https://python-pptx.readthedocs.io/) - PowerPoint parsing
+- [Ollama](https://ollama.com) - Local LLM inference
+- [python-pptx](https://python-pptx.readthedocs.io/) - PowerPoint parsing and editing
+- [Flask](https://flask.palletsprojects.com/) - Web server framework
 - [Pydantic](https://pydantic.dev/) - Data validation
+- [langdetect](https://github.com/Mimino666/langdetect) - Language detection for RTL support
 
 ## Support
 
