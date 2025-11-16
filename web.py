@@ -48,10 +48,47 @@ app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024  # 50 MB max file size
 # Store ongoing evaluations (in production, use Redis or database)
 evaluations = {}
 
+# Store session configurations (in production, use Redis or database)
+session_configs = {}
+
 
 def allowed_file(filename, allowed_extensions):
     """Check if file extension is allowed."""
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in allowed_extensions
+
+
+def get_session_id():
+    """Get or create session ID."""
+    if 'session_id' not in session:
+        import uuid
+        session['session_id'] = str(uuid.uuid4())
+    return session['session_id']
+
+
+def get_session_config():
+    """Get configuration for current session."""
+    session_id = get_session_id()
+    if session_id not in session_configs:
+        # Initialize with environment defaults
+        provider = os.environ.get("LLM_PROVIDER", "openai").lower()
+        session_configs[session_id] = {
+            "provider": provider,
+            "openai_api_key": os.environ.get("OPENAI_API_KEY", ""),
+            "openai_model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            "ollama_model": os.environ.get("OLLAMA_MODEL", "llama3.1:8b"),
+        }
+    return session_configs[session_id]
+
+
+def apply_session_config():
+    """Apply session configuration to environment variables."""
+    config = get_session_config()
+    os.environ["LLM_PROVIDER"] = config["provider"]
+    if config["provider"] == "openai":
+        os.environ["OPENAI_API_KEY"] = config["openai_api_key"]
+        os.environ["OPENAI_MODEL"] = config["openai_model"]
+    else:
+        os.environ["OLLAMA_MODEL"] = config["ollama_model"]
 
 
 @app.route('/')
@@ -63,18 +100,93 @@ def index():
 @app.route('/api/config', methods=['GET'])
 def get_config():
     """Get current LLM configuration."""
-    provider = os.environ.get("LLM_PROVIDER", "openai").lower()
+    config = get_session_config()
+    provider = config["provider"]
 
     if provider == "openai":
-        model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+        model = config["openai_model"]
     else:
-        model = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
+        model = config["ollama_model"]
 
     return jsonify({
         "provider": provider,
         "model": model,
-        "deployment": "Cloud" if provider == "openai" else "Local"
+        "deployment": "Cloud" if provider == "openai" else "Local",
+        "openai_api_key_set": bool(config.get("openai_api_key")),
+        "openai_model": config["openai_model"],
+        "ollama_model": config["ollama_model"],
     })
+
+
+@app.route('/api/config', methods=['POST'])
+def update_config():
+    """Update LLM configuration."""
+    try:
+        data = request.json
+        config = get_session_config()
+
+        # Update configuration
+        if 'provider' in data:
+            config['provider'] = data['provider'].lower()
+        if 'openai_api_key' in data:
+            config['openai_api_key'] = data['openai_api_key']
+        if 'openai_model' in data:
+            config['openai_model'] = data['openai_model']
+        if 'ollama_model' in data:
+            config['ollama_model'] = data['ollama_model']
+
+        # Apply configuration
+        apply_session_config()
+
+        return jsonify({"success": True, "config": config})
+    except Exception as e:
+        logger.error(f"Failed to update config: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/models/openai', methods=['GET'])
+def get_openai_models():
+    """Get available OpenAI models."""
+    try:
+        # List of commonly used OpenAI models for chat completion
+        models = [
+            {"id": "gpt-4o", "name": "GPT-4o (Latest)"},
+            {"id": "gpt-4o-mini", "name": "GPT-4o Mini (Recommended)"},
+            {"id": "gpt-4-turbo", "name": "GPT-4 Turbo"},
+            {"id": "gpt-4", "name": "GPT-4"},
+            {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo"},
+        ]
+        return jsonify({"models": models})
+    except Exception as e:
+        logger.error(f"Failed to get OpenAI models: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/models/ollama', methods=['GET'])
+def get_ollama_models():
+    """Get available Ollama models."""
+    try:
+        from src.ollama_helper import OllamaHelper, is_ollama_installed
+
+        if not is_ollama_installed():
+            return jsonify({
+                "models": [],
+                "error": "Ollama is not installed. Please install from https://ollama.com"
+            })
+
+        helper = OllamaHelper()
+
+        if not helper.is_ollama_running():
+            return jsonify({
+                "models": [],
+                "error": "Ollama is not running. Please start it with: ollama serve"
+            })
+
+        models = helper.list_local_models()
+        return jsonify({"models": models})
+    except Exception as e:
+        logger.error(f"Failed to get Ollama models: {e}", exc_info=True)
+        return jsonify({"models": [], "error": str(e)})
 
 
 @app.route('/api/evaluate', methods=['POST'])
@@ -131,6 +243,9 @@ def evaluate():
         # Run evaluation in background thread
         def run_eval():
             try:
+                # Apply session configuration
+                apply_session_config()
+
                 evaluations[eval_id]["messages"].append({
                     "type": "assistant",
                     "content": f"🔍 Starting evaluation of **{filename}**..."

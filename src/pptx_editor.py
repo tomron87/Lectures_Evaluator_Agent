@@ -254,6 +254,25 @@ class PPTXEditor:
             notes_slide = slide.notes_slide
             notes_text_frame = notes_slide.notes_text_frame
 
+            # Check if notes_text_frame exists, try to get it from placeholders if not
+            if notes_text_frame is None:
+                logger.debug(f"Slide {slide_index} notes_text_frame is None, trying placeholders")
+                # Try to find notes placeholder
+                try:
+                    from pptx.enum.shapes import PP_PLACEHOLDER
+                    for shape in notes_slide.shapes:
+                        if hasattr(shape, 'placeholder_format'):
+                            if shape.placeholder_format.type == PP_PLACEHOLDER.BODY:
+                                notes_text_frame = shape.text_frame
+                                break
+                except Exception as e:
+                    logger.debug(f"Failed to get notes placeholder: {e}")
+
+                # If still None, we can't add notes
+                if notes_text_frame is None:
+                    logger.warning(f"Slide {slide_index} has no notes text frame and no body placeholder, skipping notes")
+                    return False
+
             # Preserve original font properties from first run
             original_font = None
             if notes_text_frame.paragraphs and notes_text_frame.paragraphs[0].runs:

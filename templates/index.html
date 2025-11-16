@@ -78,6 +78,24 @@
             font-weight: 500;
         }
 
+        .settings-button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: background 0.2s;
+        }
+
+        .settings-button:hover {
+            background: #5568d3;
+        }
+
         .chat-container {
             flex: 1;
             overflow-y: auto;
@@ -342,6 +360,162 @@
             0%, 60%, 100% { transform: translateY(0); }
             30% { transform: translateY(-10px); }
         }
+
+        /* Modal styles */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.show {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 500px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .modal-header h2 {
+            font-size: 20px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 24px;
+            color: #999;
+            cursor: pointer;
+            padding: 0;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-close:hover {
+            color: #333;
+        }
+
+        .config-section {
+            margin-bottom: 20px;
+        }
+
+        .config-section label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: #666;
+            margin-bottom: 8px;
+        }
+
+        .config-section input,
+        .config-section select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #d1d1d6;
+            border-radius: 8px;
+            font-size: 14px;
+            font-family: inherit;
+        }
+
+        .config-section input:focus,
+        .config-section select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .radio-group {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+
+        .radio-option {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+        }
+
+        .radio-option input[type="radio"] {
+            width: auto;
+            cursor: pointer;
+        }
+
+        .save-config-button {
+            width: 100%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .save-config-button:hover {
+            opacity: 0.9;
+        }
+
+        .error-message {
+            background: #fee;
+            color: #c33;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-top: 10px;
+        }
+
+        .success-message {
+            background: #efe;
+            color: #3c3;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-top: 10px;
+        }
+
+        .custom-model-input {
+            display: none;
+            margin-top: 10px;
+        }
+
+        .custom-model-input.show {
+            display: block;
+        }
+
+        .info-text {
+            font-size: 12px;
+            color: #999;
+            margin-top: 5px;
+        }
     </style>
 </head>
 <body>
@@ -355,8 +529,11 @@
             <div class="provider">
                 <span>Provider:</span>
                 <span class="badge" id="provider-badge">Loading...</span>
+                <span id="model-info" style="margin-left: 10px;">Loading...</span>
             </div>
-            <div id="model-info">Loading...</div>
+            <button class="settings-button" id="settings-button">
+                ⚙️ Settings
+            </button>
         </div>
 
         <div class="chat-container" id="chat-container">
@@ -426,6 +603,59 @@
         </div>
     </div>
 
+    <!-- Configuration Modal -->
+    <div class="modal" id="settings-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>⚙️ Configuration</h2>
+                <button class="modal-close" id="close-modal">×</button>
+            </div>
+
+            <div class="config-section">
+                <label>Provider</label>
+                <div class="radio-group">
+                    <label class="radio-option">
+                        <input type="radio" name="provider" value="openai" id="provider-openai">
+                        <span>OpenAI (Cloud)</span>
+                    </label>
+                    <label class="radio-option">
+                        <input type="radio" name="provider" value="ollama" id="provider-ollama">
+                        <span>Ollama (Local)</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="config-section" id="openai-config">
+                <label for="openai-api-key">OpenAI API Key</label>
+                <input type="password" id="openai-api-key" placeholder="sk-...">
+                <div class="info-text">Your API key is stored in session only and never saved to disk</div>
+            </div>
+
+            <div class="config-section" id="openai-model-config">
+                <label for="openai-model-select">OpenAI Model</label>
+                <select id="openai-model-select">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+
+            <div class="config-section" id="ollama-model-config">
+                <label for="ollama-model-select">Ollama Model</label>
+                <select id="ollama-model-select">
+                    <option value="">Loading...</option>
+                    <option value="__custom__">➕ Enter custom model name...</option>
+                </select>
+                <div class="custom-model-input" id="custom-model-input">
+                    <input type="text" id="custom-model-name" placeholder="e.g., llama3.1:8b">
+                    <div class="info-text">Model will be downloaded if not available locally</div>
+                </div>
+            </div>
+
+            <button class="save-config-button" id="save-config">Save Configuration</button>
+
+            <div id="config-message"></div>
+        </div>
+    </div>
+
     <script>
         let currentEvalId = null;
         let pollInterval = null;
@@ -437,10 +667,206 @@
                 const config = await response.json();
                 document.getElementById('provider-badge').textContent = config.deployment;
                 document.getElementById('model-info').textContent = `Model: ${config.model}`;
+                return config;
             } catch (error) {
                 console.error('Failed to load config:', error);
+                return null;
             }
         }
+
+        // Settings modal handling
+        const settingsModal = document.getElementById('settings-modal');
+        const settingsButton = document.getElementById('settings-button');
+        const closeModalButton = document.getElementById('close-modal');
+        const saveConfigButton = document.getElementById('save-config');
+        const providerOpenAI = document.getElementById('provider-openai');
+        const providerOllama = document.getElementById('provider-ollama');
+        const openaiConfig = document.getElementById('openai-config');
+        const openaiModelConfig = document.getElementById('openai-model-config');
+        const ollamaModelConfig = document.getElementById('ollama-model-config');
+        const ollamaModelSelect = document.getElementById('ollama-model-select');
+        const customModelInput = document.getElementById('custom-model-input');
+
+        // Open settings modal
+        settingsButton.addEventListener('click', async () => {
+            settingsModal.classList.add('show');
+            await loadSettingsModal();
+        });
+
+        // Close modal
+        closeModalButton.addEventListener('click', () => {
+            settingsModal.classList.remove('show');
+        });
+
+        // Close modal on background click
+        settingsModal.addEventListener('click', (e) => {
+            if (e.target === settingsModal) {
+                settingsModal.classList.remove('show');
+            }
+        });
+
+        // Provider change handler
+        function updateProviderUI() {
+            const isOpenAI = providerOpenAI.checked;
+            openaiConfig.style.display = isOpenAI ? 'block' : 'none';
+            openaiModelConfig.style.display = isOpenAI ? 'block' : 'none';
+            ollamaModelConfig.style.display = isOpenAI ? 'none' : 'block';
+        }
+
+        providerOpenAI.addEventListener('change', updateProviderUI);
+        providerOllama.addEventListener('change', updateProviderUI);
+
+        // Custom model input handler
+        ollamaModelSelect.addEventListener('change', () => {
+            if (ollamaModelSelect.value === '__custom__') {
+                customModelInput.classList.add('show');
+            } else {
+                customModelInput.classList.remove('show');
+            }
+        });
+
+        // Load settings modal
+        async function loadSettingsModal() {
+            try {
+                const config = await loadConfig();
+                if (!config) return;
+
+                // Set provider radio buttons
+                if (config.provider === 'openai') {
+                    providerOpenAI.checked = true;
+                } else {
+                    providerOllama.checked = true;
+                }
+                updateProviderUI();
+
+                // Set OpenAI API key (masked)
+                if (config.openai_api_key_set) {
+                    document.getElementById('openai-api-key').placeholder = '••••••••••••••••';
+                }
+
+                // Load OpenAI models
+                await loadOpenAIModels(config.openai_model);
+
+                // Load Ollama models
+                await loadOllamaModels(config.ollama_model);
+
+            } catch (error) {
+                console.error('Failed to load settings:', error);
+            }
+        }
+
+        // Load OpenAI models
+        async function loadOpenAIModels(selectedModel) {
+            try {
+                const response = await fetch('/api/models/openai');
+                const data = await response.json();
+                const select = document.getElementById('openai-model-select');
+
+                select.innerHTML = '';
+                data.models.forEach(model => {
+                    const option = document.createElement('option');
+                    option.value = model.id;
+                    option.textContent = model.name;
+                    if (model.id === selectedModel) {
+                        option.selected = true;
+                    }
+                    select.appendChild(option);
+                });
+            } catch (error) {
+                console.error('Failed to load OpenAI models:', error);
+            }
+        }
+
+        // Load Ollama models
+        async function loadOllamaModels(selectedModel) {
+            try {
+                const response = await fetch('/api/models/ollama');
+                const data = await response.json();
+                const select = document.getElementById('ollama-model-select');
+
+                select.innerHTML = '';
+
+                if (data.error) {
+                    const option = document.createElement('option');
+                    option.textContent = data.error;
+                    option.disabled = true;
+                    select.appendChild(option);
+                } else {
+                    data.models.forEach(model => {
+                        const option = document.createElement('option');
+                        option.value = model;
+                        option.textContent = model;
+                        if (model === selectedModel) {
+                            option.selected = true;
+                        }
+                        select.appendChild(option);
+                    });
+                }
+
+                // Always add custom option
+                const customOption = document.createElement('option');
+                customOption.value = '__custom__';
+                customOption.textContent = '➕ Enter custom model name...';
+                select.appendChild(customOption);
+
+            } catch (error) {
+                console.error('Failed to load Ollama models:', error);
+            }
+        }
+
+        // Save configuration
+        saveConfigButton.addEventListener('click', async () => {
+            try {
+                const messageDiv = document.getElementById('config-message');
+                messageDiv.innerHTML = '';
+
+                const provider = providerOpenAI.checked ? 'openai' : 'ollama';
+                const configData = {
+                    provider: provider
+                };
+
+                if (provider === 'openai') {
+                    const apiKey = document.getElementById('openai-api-key').value;
+                    if (apiKey) {
+                        configData.openai_api_key = apiKey;
+                    }
+                    configData.openai_model = document.getElementById('openai-model-select').value;
+                } else {
+                    let ollamaModel = ollamaModelSelect.value;
+                    if (ollamaModel === '__custom__') {
+                        ollamaModel = document.getElementById('custom-model-name').value;
+                        if (!ollamaModel) {
+                            messageDiv.innerHTML = '<div class="error-message">Please enter a model name</div>';
+                            return;
+                        }
+                    }
+                    configData.ollama_model = ollamaModel;
+                }
+
+                const response = await fetch('/api/config', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(configData)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    messageDiv.innerHTML = '<div class="success-message">✓ Configuration saved!</div>';
+                    await loadConfig();
+                    setTimeout(() => {
+                        settingsModal.classList.remove('show');
+                    }, 1500);
+                } else {
+                    messageDiv.innerHTML = `<div class="error-message">Error: ${result.error}</div>`;
+                }
+            } catch (error) {
+                console.error('Failed to save config:', error);
+                document.getElementById('config-message').innerHTML = `<div class="error-message">Error: ${error.message}</div>`;
+            }
+        });
 
         // File upload handling
         const fileUploadArea = document.getElementById('file-upload-area');
