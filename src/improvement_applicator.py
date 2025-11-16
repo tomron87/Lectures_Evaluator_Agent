@@ -29,6 +29,7 @@ class ImprovementApplicator:
         evaluations: Dict[int, SlideEvaluation],
         threshold: float = 7.0,
         auto_apply: bool = False,
+        improvement_scope: str = "both",
         state: Optional[Dict[str, Any]] = None,
     ):
         """
@@ -40,6 +41,7 @@ class ImprovementApplicator:
             evaluations: Dictionary of slide evaluations
             threshold: Score threshold (slides below this will be improved)
             auto_apply: If True, auto-accept all improvements. If False, ask for approval.
+            improvement_scope: What to improve - 'both', 'content', or 'notes'
             state: Optional state dictionary for token tracking
         """
         self.pptx_path = pptx_path
@@ -47,6 +49,7 @@ class ImprovementApplicator:
         self.evaluations = evaluations
         self.threshold = threshold
         self.auto_apply = auto_apply
+        self.improvement_scope = improvement_scope
         self.state = state
 
         self.llm_client = LLMClient(state=state)
@@ -59,7 +62,7 @@ class ImprovementApplicator:
 
     def should_improve_slide(self, evaluation: SlideEvaluation) -> Tuple[bool, bool]:
         """
-        Determine if a slide should be improved based on threshold.
+        Determine if a slide should be improved based on threshold and scope.
 
         Args:
             evaluation: Slide evaluation object
@@ -70,13 +73,17 @@ class ImprovementApplicator:
         improve_content = False
         improve_notes = False
 
-        if evaluation.average_slide_score is not None:
-            if evaluation.average_slide_score < self.threshold:
-                improve_content = True
+        # Check content if scope allows
+        if self.improvement_scope in ["both", "content"]:
+            if evaluation.average_slide_score is not None:
+                if evaluation.average_slide_score < self.threshold:
+                    improve_content = True
 
-        if evaluation.average_notes_score is not None:
-            if evaluation.average_notes_score < self.threshold:
-                improve_notes = True
+        # Check notes if scope allows
+        if self.improvement_scope in ["both", "notes"]:
+            if evaluation.average_notes_score is not None:
+                if evaluation.average_notes_score < self.threshold:
+                    improve_notes = True
 
         return improve_content, improve_notes
 

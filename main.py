@@ -232,6 +232,14 @@ For more information, see README.md
         help="Apply improvements from existing markdown report (requires --pptx-path)",
     )
 
+    parser.add_argument(
+        "--improvement-scope",
+        type=str,
+        choices=["both", "content", "notes"],
+        default="both",
+        help="What to improve: 'both' (default), 'content' only, or 'notes' only",
+    )
+
     args = parser.parse_args()
 
     # Setup logging
@@ -297,6 +305,7 @@ For more information, see README.md
                 report_path=str(report_path),
                 threshold=args.threshold,
                 auto_apply=args.auto_apply,
+                improvement_scope=args.improvement_scope,
             )
 
             # Display summary
@@ -331,6 +340,7 @@ For more information, see README.md
             apply_feedback=args.apply_feedback,
             threshold=args.threshold,
             auto_apply=args.auto_apply,
+            improvement_scope=args.improvement_scope,
         )
 
         # Display summary

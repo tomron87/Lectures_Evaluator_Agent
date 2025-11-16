@@ -68,6 +68,7 @@ def run_evaluation(
     apply_feedback: bool = False,
     threshold: float = 7.0,
     auto_apply: bool = False,
+    improvement_scope: str = "both",
 ) -> Dict[str, Any]:
     """
     Run the complete lecture evaluation workflow.
@@ -78,6 +79,7 @@ def run_evaluation(
         apply_feedback: If True, apply improvements to slides based on feedback
         threshold: Score threshold for improvements (default: 7.0)
         auto_apply: If True, automatically apply all improvements without approval
+        improvement_scope: What to improve - 'both', 'content', or 'notes' (default: 'both')
 
     Returns:
         Final state dictionary containing all evaluation results
@@ -151,6 +153,7 @@ def run_evaluation(
                 evaluations=final_state.get('slide_evaluations', {}),
                 threshold=threshold,
                 auto_apply=auto_apply,
+                improvement_scope=improvement_scope,
                 state=final_state,
             )
 
@@ -183,6 +186,7 @@ def apply_improvements_from_report(
     report_path: str,
     threshold: float = 7.0,
     auto_apply: bool = False,
+    improvement_scope: str = "both",
 ) -> Dict[str, Any]:
     """
     Apply improvements to a presentation using an existing evaluation report.
@@ -192,6 +196,7 @@ def apply_improvements_from_report(
         report_path: Path to the markdown evaluation report
         threshold: Score threshold for improvements (default: 7.0)
         auto_apply: If True, automatically apply all improvements without approval
+        improvement_scope: What to improve - 'both', 'content', or 'notes' (default: 'both')
 
     Returns:
         Dictionary with improvement results
@@ -244,6 +249,7 @@ def apply_improvements_from_report(
             evaluations=evaluations,
             threshold=threshold,
             auto_apply=auto_apply,
+            improvement_scope=improvement_scope,
             state=state,
         )
 

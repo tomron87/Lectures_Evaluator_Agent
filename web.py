@@ -111,6 +111,7 @@ def evaluate():
         apply_feedback = request.form.get('apply_feedback', 'false').lower() == 'true'
         threshold = float(request.form.get('threshold', 7.0))
         auto_apply = request.form.get('auto_apply', 'false').lower() == 'true'
+        improvement_scope = request.form.get('improvement_scope', 'both')
 
         # Generate output path
         output_md = filepath.parent / f"{filepath.stem}_evaluation.md"
@@ -141,6 +142,7 @@ def evaluate():
                     apply_feedback=apply_feedback,
                     threshold=threshold,
                     auto_apply=auto_apply,
+                    improvement_scope=improvement_scope,
                 )
 
                 # Format results
