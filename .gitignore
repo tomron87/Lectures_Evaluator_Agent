@@ -59,6 +59,7 @@ temp/
 # Service documentation with potentially sensitive deployment info
 RUNNING_SERVICE.md
 cloudflare-tunnel-guide.md
+fix-tunnel-service.sh
 
 # Service runtime files
 web.pid
