@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lecture Slides Evaluator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 90vh;
+            max-height: 800px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .header .subtitle {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .config-bar {
+            background: #f7f7f8;
+            padding: 12px 20px;
+            border-bottom: 1px solid #e1e1e3;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .config-bar .provider {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .config-bar .badge {
+            background: #667eea;
+            color: white;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f9f9fb;
+        }
+
+        .message {
+            margin-bottom: 20px;
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.user {
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .message.assistant {
+            display: flex;
+            justify-content: flex-start;
+        }
+
+        .message-bubble {
+            max-width: 75%;
+            padding: 15px 18px;
+            border-radius: 18px;
+            line-height: 1.5;
+            font-size: 14px;
+        }
+
+        .message.user .message-bubble {
+            background: #667eea;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.assistant .message-bubble {
+            background: white;
+            color: #333;
+            border-bottom-left-radius: 4px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+
+        .message-bubble strong {
+            font-weight: 600;
+        }
+
+        .message-bubble p {
+            margin-bottom: 8px;
+        }
+
+        .message-bubble p:last-child {
+            margin-bottom: 0;
+        }
+
+        .input-area {
+            padding: 20px;
+            background: white;
+            border-top: 1px solid #e1e1e3;
+        }
+
+        .input-form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .file-upload-area {
+            border: 2px dashed #d1d1d6;
+            border-radius: 12px;
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: #f9f9fb;
+        }
+
+        .file-upload-area:hover {
+            border-color: #667eea;
+            background: #f0f0f8;
+        }
+
+        .file-upload-area.active {
+            border-color: #667eea;
+            background: #f0f0f8;
+        }
+
+        .file-upload-area input[type="file"] {
+            display: none;
+        }
+
+        .file-upload-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+        }
+
+        .file-upload-text {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .file-upload-text strong {
+            color: #667eea;
+        }
+
+        .selected-file {
+            background: #e8f5e9;
+            border: 1px solid #4caf50;
+            padding: 12px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .selected-file-name {
+            color: #2e7d32;
+            font-weight: 500;
+            font-size: 14px;
+        }
+
+        .remove-file {
+            background: none;
+            border: none;
+            color: #d32f2f;
+            cursor: pointer;
+            font-size: 18px;
+            padding: 0 8px;
+        }
+
+        .options {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 12px;
+        }
+
+        .option {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px;
+            background: #f9f9fb;
+            border-radius: 8px;
+        }
+
+        .option label {
+            font-size: 13px;
+            color: #666;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .option input[type="checkbox"] {
+            cursor: pointer;
+        }
+
+        .option input[type="number"] {
+            width: 60px;
+            padding: 4px 8px;
+            border: 1px solid #d1d1d6;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+
+        .submit-button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 14px 24px;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .submit-button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .submit-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .download-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .download-button {
+            background: #4caf50;
+            color: white;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+
+        .download-button:hover {
+            background: #45a049;
+        }
+
+        .download-button.secondary {
+            background: #2196f3;
+        }
+
+        .download-button.secondary:hover {
+            background: #0b7dda;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .typing-indicator {
+            display: flex;
+            gap: 4px;
+            padding: 10px 15px;
+        }
+
+        .typing-indicator span {
+            width: 8px;
+            height: 8px;
+            background: #999;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+
+        .typing-indicator span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-indicator span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-10px); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎓 Lecture Slides Evaluator</h1>
+            <div class="subtitle">AI-Powered Presentation Analysis & Improvement</div>
+        </div>
+
+        <div class="config-bar">
+            <div class="provider">
+                <span>Provider:</span>
+                <span class="badge" id="provider-badge">Loading...</span>
+            </div>
+            <div id="model-info">Loading...</div>
+        </div>
+
+        <div class="chat-container" id="chat-container">
+            <div class="message assistant">
+                <div class="message-bubble">
+                    <p>👋 <strong>Hello!</strong> I'm your AI lecture evaluation assistant.</p>
+                    <p>Upload your PowerPoint presentation and I'll analyze it for you. I can:</p>
+                    <p>✅ Evaluate slide content and speaker notes<br>
+                    📊 Provide detailed KPI scores and feedback<br>
+                    🎯 Apply AI-powered improvements automatically</p>
+                    <p>Ready to get started? Upload your .pptx file below!</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="input-area">
+            <form class="input-form" id="upload-form">
+                <div class="file-upload-area" id="file-upload-area">
+                    <div class="file-upload-icon">📄</div>
+                    <div class="file-upload-text">
+                        <strong>Click to upload</strong> or drag and drop<br>
+                        PowerPoint file (.pptx)
+                    </div>
+                    <input type="file" id="file-input" accept=".pptx" required>
+                </div>
+
+                <div id="selected-file" class="selected-file" style="display: none;">
+                    <span class="selected-file-name" id="selected-file-name"></span>
+                    <button type="button" class="remove-file" id="remove-file">×</button>
+                </div>
+
+                <div class="options">
+                    <div class="option">
+                        <label>
+                            <input type="checkbox" id="apply-feedback" name="apply_feedback">
+                            Apply Improvements
+                        </label>
+                    </div>
+                    <div class="option">
+                        <label>
+                            <input type="checkbox" id="auto-apply" name="auto_apply">
+                            Auto-Apply All
+                        </label>
+                    </div>
+                    <div class="option">
+                        <label>
+                            Threshold:
+                            <input type="number" id="threshold" name="threshold" value="7.0" min="1" max="10" step="0.5">
+                        </label>
+                    </div>
+                </div>
+
+                <button type="submit" class="submit-button" id="submit-button">
+                    Start Evaluation
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let currentEvalId = null;
+        let pollInterval = null;
+
+        // Load configuration
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                const config = await response.json();
+                document.getElementById('provider-badge').textContent = config.deployment;
+                document.getElementById('model-info').textContent = `Model: ${config.model}`;
+            } catch (error) {
+                console.error('Failed to load config:', error);
+            }
+        }
+
+        // File upload handling
+        const fileUploadArea = document.getElementById('file-upload-area');
+        const fileInput = document.getElementById('file-input');
+        const selectedFileDiv = document.getElementById('selected-file');
+        const selectedFileName = document.getElementById('selected-file-name');
+        const removeFileBtn = document.getElementById('remove-file');
+
+        fileUploadArea.addEventListener('click', () => fileInput.click());
+
+        fileUploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            fileUploadArea.classList.add('active');
+        });
+
+        fileUploadArea.addEventListener('dragleave', () => {
+            fileUploadArea.classList.remove('active');
+        });
+
+        fileUploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            fileUploadArea.classList.remove('active');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFileSelect();
+            }
+        });
+
+        fileInput.addEventListener('change', handleFileSelect);
+
+        function handleFileSelect() {
+            if (fileInput.files.length > 0) {
+                const file = fileInput.files[0];
+                selectedFileName.textContent = file.name;
+                fileUploadArea.style.display = 'none';
+                selectedFileDiv.style.display = 'flex';
+            }
+        }
+
+        removeFileBtn.addEventListener('click', () => {
+            fileInput.value = '';
+            fileUploadArea.style.display = 'block';
+            selectedFileDiv.style.display = 'none';
+        });
+
+        // Form submission
+        document.getElementById('upload-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const formData = new FormData();
+            formData.append('pptx_file', fileInput.files[0]);
+            formData.append('apply_feedback', document.getElementById('apply-feedback').checked);
+            formData.append('threshold', document.getElementById('threshold').value);
+            formData.append('auto_apply', document.getElementById('auto-apply').checked);
+
+            // Disable submit button
+            const submitBtn = document.getElementById('submit-button');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="loading"></span> Evaluating...';
+
+            // Add user message
+            addMessage('user', `Evaluating: ${fileInput.files[0].name}`);
+
+            // Add typing indicator
+            addTypingIndicator();
+
+            try {
+                const response = await fetch('/api/evaluate', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    currentEvalId = data.eval_id;
+                    startPolling();
+                } else {
+                    removeTypingIndicator();
+                    addMessage('assistant', `❌ Error: ${data.error}`);
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Start Evaluation';
+                }
+            } catch (error) {
+                removeTypingIndicator();
+                addMessage('assistant', `❌ Error: ${error.message}`);
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Start Evaluation';
+            }
+        });
+
+        function addMessage(type, content) {
+            const chatContainer = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+
+            const bubble = document.createElement('div');
+            bubble.className = 'message-bubble';
+
+            // Convert markdown-like formatting
+            content = content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            content = content.replace(/\n\n/g, '</p><p>');
+            bubble.innerHTML = `<p>${content}</p>`;
+
+            messageDiv.appendChild(bubble);
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function addTypingIndicator() {
+            const chatContainer = document.getElementById('chat-container');
+            const typingDiv = document.createElement('div');
+            typingDiv.id = 'typing-indicator';
+            typingDiv.className = 'message assistant';
+            typingDiv.innerHTML = `
+                <div class="message-bubble">
+                    <div class="typing-indicator">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(typingDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const indicator = document.getElementById('typing-indicator');
+            if (indicator) {
+                indicator.remove();
+            }
+        }
+
+        function startPolling() {
+            pollInterval = setInterval(async () => {
+                try {
+                    const response = await fetch(`/api/status/${currentEvalId}`);
+                    const data = await response.json();
+
+                    // Add new messages
+                    const chatContainer = document.getElementById('chat-container');
+                    const existingMessages = chatContainer.querySelectorAll('.message').length;
+
+                    data.messages.forEach((msg, index) => {
+                        if (index >= existingMessages - 1) { // -1 for typing indicator
+                            if (index === data.messages.length - 1) {
+                                removeTypingIndicator();
+                            }
+                            addMessage(msg.type, msg.content);
+                        }
+                    });
+
+                    // Check if completed
+                    if (data.status === 'completed' || data.status === 'failed') {
+                        clearInterval(pollInterval);
+
+                        if (data.results) {
+                            addDownloadButtons(data.results);
+                        }
+
+                        // Re-enable submit button
+                        const submitBtn = document.getElementById('submit-button');
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Start Evaluation';
+                    }
+                } catch (error) {
+                    console.error('Polling error:', error);
+                    clearInterval(pollInterval);
+                }
+            }, 2000);
+        }
+
+        function addDownloadButtons(results) {
+            const chatContainer = document.getElementById('chat-container');
+            const buttonsDiv = document.createElement('div');
+            buttonsDiv.className = 'message assistant';
+
+            let buttonsHTML = '<div class="message-bubble"><div class="download-buttons">';
+            buttonsHTML += `<a href="/api/download/report/${currentEvalId}" class="download-button">📄 Download Report</a>`;
+
+            if (results.improved_path) {
+                buttonsHTML += `<a href="/api/download/improved/${currentEvalId}" class="download-button secondary">📊 Download Improved PPTX</a>`;
+            }
+
+            buttonsHTML += '</div></div>';
+            buttonsDiv.innerHTML = buttonsHTML;
+            chatContainer.appendChild(buttonsDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // Load config on page load
+        loadConfig();
+    </script>
+</body>
+</html>
