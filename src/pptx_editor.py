@@ -118,35 +118,73 @@ class PPTXEditor:
 
             # Update title if provided
             if new_title is not None and slide.shapes.title:
-                title_frame = slide.shapes.title.text_frame
-                title_frame.clear()
-                p = title_frame.paragraphs[0]
+                title_shape = slide.shapes.title
+                title_frame = title_shape.text_frame
+
+                # Preserve original font properties from first run
+                original_font = None
+                if title_frame.paragraphs and title_frame.paragraphs[0].runs:
+                    original_font = title_frame.paragraphs[0].runs[0].font
+
+                # Clear all paragraphs completely
+                for paragraph in list(title_frame.paragraphs):
+                    paragraph._p.getparent().remove(paragraph._p)
+
+                # Add new paragraph
+                p = title_frame.paragraphs[0] if title_frame.paragraphs else title_frame.add_paragraph()
 
                 # Add text with RTL markers
                 text_with_markers = self.add_rtl_markers(new_title, is_rtl)
-                p.text = text_with_markers
+                run = p.add_run()
+                run.text = text_with_markers
+
+                # Apply original formatting if available
+                if original_font:
+                    run.font.name = original_font.name
+                    run.font.size = original_font.size
+                    run.font.bold = original_font.bold
+                    run.font.italic = original_font.italic
+                    run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
 
                 # Set text direction
                 if is_rtl:
                     p.alignment = PP_ALIGN.RIGHT
-                    # Set RTL property if available
                     try:
-                        p.runs[0].font.rtl = True
-                    except (AttributeError, IndexError):
+                        run.font.rtl = True
+                    except AttributeError:
                         pass
 
             # Update body text if provided
             if new_body is not None:
-                # Find the body text placeholder
+                # Find the body text placeholder (content placeholder)
                 body_shape = None
                 for shape in slide.shapes:
-                    if shape.has_text_frame and shape != slide.shapes.title:
-                        body_shape = shape
-                        break
+                    if hasattr(shape, "text_frame") and shape != slide.shapes.title:
+                        # Prefer content placeholders
+                        if hasattr(shape, "is_placeholder") and shape.is_placeholder:
+                            body_shape = shape
+                            break
+
+                # Fallback to any non-title text shape
+                if not body_shape:
+                    for shape in slide.shapes:
+                        if hasattr(shape, "text_frame") and shape != slide.shapes.title:
+                            body_shape = shape
+                            break
 
                 if body_shape:
                     text_frame = body_shape.text_frame
-                    text_frame.clear()
+
+                    # Preserve original font properties from first run
+                    original_font = None
+                    original_level = 0
+                    if text_frame.paragraphs and text_frame.paragraphs[0].runs:
+                        original_font = text_frame.paragraphs[0].runs[0].font
+                        original_level = text_frame.paragraphs[0].level
+
+                    # Clear all paragraphs completely
+                    for paragraph in list(text_frame.paragraphs):
+                        paragraph._p.getparent().remove(paragraph._p)
 
                     # Split body into lines/bullets
                     lines = new_body.strip().split('\n')
@@ -155,11 +193,8 @@ class PPTXEditor:
                         if not line.strip():
                             continue
 
-                        # Add paragraph
-                        if i == 0:
-                            p = text_frame.paragraphs[0]
-                        else:
-                            p = text_frame.add_paragraph()
+                        # Add new paragraph
+                        p = text_frame.paragraphs[0] if i == 0 and text_frame.paragraphs else text_frame.add_paragraph()
 
                         # Clean bullet markers from line if present
                         clean_line = line.strip()
@@ -170,16 +205,24 @@ class PPTXEditor:
 
                         # Add text with RTL markers
                         text_with_markers = self.add_rtl_markers(clean_line, is_rtl)
-                        p.text = text_with_markers
+                        run = p.add_run()
+                        run.text = text_with_markers
+
+                        # Apply original formatting if available
+                        if original_font:
+                            run.font.name = original_font.name
+                            run.font.size = original_font.size
+                            run.font.bold = original_font.bold
+                            run.font.italic = original_font.italic
+                            run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
 
                         # Set bullet and alignment
-                        p.level = 0
+                        p.level = original_level
                         if is_rtl:
                             p.alignment = PP_ALIGN.RIGHT
                             try:
-                                if p.runs:
-                                    p.runs[0].font.rtl = True
-                            except (AttributeError, IndexError):
+                                run.font.rtl = True
+                            except AttributeError:
                                 pass
 
             logger.info(f"Updated slide {slide_index} content")
@@ -208,26 +251,40 @@ class PPTXEditor:
             is_rtl = self.is_rtl_language(lang)
 
             # Get or create notes slide
-            if not slide.has_notes_slide:
-                notes_slide = slide.notes_slide
-            else:
-                notes_slide = slide.notes_slide
-
+            notes_slide = slide.notes_slide
             notes_text_frame = notes_slide.notes_text_frame
-            notes_text_frame.clear()
+
+            # Preserve original font properties from first run
+            original_font = None
+            if notes_text_frame.paragraphs and notes_text_frame.paragraphs[0].runs:
+                original_font = notes_text_frame.paragraphs[0].runs[0].font
+
+            # Clear all paragraphs completely
+            for paragraph in list(notes_text_frame.paragraphs):
+                paragraph._p.getparent().remove(paragraph._p)
+
+            # Add new paragraph
+            p = notes_text_frame.paragraphs[0] if notes_text_frame.paragraphs else notes_text_frame.add_paragraph()
 
             # Add text with RTL markers
             text_with_markers = self.add_rtl_markers(new_notes, is_rtl)
-            p = notes_text_frame.paragraphs[0]
-            p.text = text_with_markers
+            run = p.add_run()
+            run.text = text_with_markers
+
+            # Apply original formatting if available
+            if original_font:
+                run.font.name = original_font.name
+                run.font.size = original_font.size
+                run.font.bold = original_font.bold
+                run.font.italic = original_font.italic
+                run.font.color.rgb = original_font.color.rgb if original_font.color.rgb else None
 
             # Set text direction for RTL
             if is_rtl:
                 p.alignment = PP_ALIGN.RIGHT
                 try:
-                    if p.runs:
-                        p.runs[0].font.rtl = True
-                except (AttributeError, IndexError):
+                    run.font.rtl = True
+                except AttributeError:
                     pass
 
             logger.info(f"Updated slide {slide_index} notes")
