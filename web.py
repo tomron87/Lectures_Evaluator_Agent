@@ -189,6 +189,149 @@ def get_ollama_models():
         return jsonify({"models": [], "error": str(e)})
 
 
+@app.route('/api/apply-from-report', methods=['POST'])
+def apply_from_report():
+    """
+    Apply improvements from an existing report.
+
+    Accepts:
+    - pptx_file: PowerPoint file
+    - report_file: Markdown report file
+    - auto_apply: boolean
+    - improvement_scope: string
+    - threshold: float
+    """
+    try:
+        # Validate files
+        if 'pptx_file' not in request.files or 'report_file' not in request.files:
+            return jsonify({"error": "Both PPTX and report files are required"}), 400
+
+        pptx_file = request.files['pptx_file']
+        report_file = request.files['report_file']
+
+        if pptx_file.filename == '' or report_file.filename == '':
+            return jsonify({"error": "No files selected"}), 400
+
+        if not allowed_file(pptx_file.filename, {'pptx'}):
+            return jsonify({"error": "PPTX file must be .pptx format"}), 400
+
+        if not allowed_file(report_file.filename, {'md'}):
+            return jsonify({"error": "Report file must be .md format"}), 400
+
+        # Save uploaded files
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        pptx_filename = secure_filename(pptx_file.filename)
+        unique_pptx_filename = f"{timestamp}_{pptx_filename}"
+        pptx_filepath = Path(app.config['UPLOAD_FOLDER']) / unique_pptx_filename
+        pptx_file.save(str(pptx_filepath))
+
+        report_filename = secure_filename(report_file.filename)
+        unique_report_filename = f"{timestamp}_{report_filename}"
+        report_filepath = Path(app.config['UPLOAD_FOLDER']) / unique_report_filename
+        report_file.save(str(report_filepath))
+
+        # Get options
+        auto_apply = request.form.get('auto_apply', 'false').lower() == 'true'
+        improvement_scope = request.form.get('improvement_scope', 'both')
+        threshold = float(request.form.get('threshold', 7.0))
+
+        # Create evaluation ID
+        eval_id = f"apply_{timestamp}"
+
+        # Store evaluation info
+        evaluations[eval_id] = {
+            "status": "running",
+            "filepath": str(pptx_filepath),
+            "report_filepath": str(report_filepath),
+            "messages": [],
+            "results": None
+        }
+
+        # Run apply-from-report in background thread
+        def run_apply():
+            try:
+                # Apply session configuration
+                apply_session_config()
+
+                evaluations[eval_id]["messages"].append({
+                    "type": "assistant",
+                    "content": f"🔄 Applying improvements from **{report_filename}** to **{pptx_filename}**..."
+                })
+
+                result = apply_improvements_from_report(
+                    pptx_path=str(pptx_filepath),
+                    report_path=str(report_filepath),
+                    threshold=threshold,
+                    auto_apply=auto_apply,
+                    improvement_scope=improvement_scope,
+                )
+
+                # Format results
+                improved_path = result.get('improved_pptx_path')
+                improvements_applied = result.get('improvements_applied', 0)
+                improvements_rejected = result.get('improvements_rejected', 0)
+                improvements_skipped = result.get('improvements_skipped', 0)
+                errors = result.get('improvement_errors', 0)
+
+                # Token usage
+                total_tokens = result.get('total_tokens', 0)
+                input_tokens = result.get('total_input_tokens', 0)
+                output_tokens = result.get('total_output_tokens', 0)
+
+                evaluations[eval_id]["status"] = "completed"
+                evaluations[eval_id]["results"] = {
+                    "improved_path": improved_path,
+                    "improvements_applied": improvements_applied,
+                    "improvements_rejected": improvements_rejected,
+                    "improvements_skipped": improvements_skipped,
+                    "errors": errors,
+                    "total_tokens": total_tokens,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                }
+
+                # Add completion message
+                msg = f"✅ **Improvements Applied!**\n\n"
+                msg += f"**Applied:** {improvements_applied} slides\n\n"
+
+                if improvements_rejected > 0:
+                    msg += f"**Rejected:** {improvements_rejected} slides\n\n"
+                if improvements_skipped > 0:
+                    msg += f"**Skipped:** {improvements_skipped} slides\n\n"
+                if errors > 0:
+                    msg += f"**Errors:** {errors} slides\n\n"
+
+                msg += f"**Token Usage:** {total_tokens:,} total ({input_tokens:,} input + {output_tokens:,} output)\n\n"
+
+                evaluations[eval_id]["messages"].append({
+                    "type": "assistant",
+                    "content": msg
+                })
+
+            except Exception as e:
+                logger.error(f"Apply from report failed: {e}", exc_info=True)
+                evaluations[eval_id]["status"] = "failed"
+                evaluations[eval_id]["error"] = str(e)
+                evaluations[eval_id]["messages"].append({
+                    "type": "assistant",
+                    "content": f"❌ **Error:** {str(e)}"
+                })
+
+        thread = threading.Thread(target=run_apply)
+        thread.daemon = True
+        thread.start()
+
+        return jsonify({
+            "eval_id": eval_id,
+            "message": "Apply from report started"
+        })
+
+    except Exception as e:
+        logger.error(f"Error starting apply from report: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route('/api/evaluate', methods=['POST'])
 def evaluate():
     """

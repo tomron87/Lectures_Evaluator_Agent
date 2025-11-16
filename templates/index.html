@@ -516,6 +516,65 @@
             color: #999;
             margin-top: 5px;
         }
+
+        .mode-selection {
+            display: flex;
+            gap: 20px;
+            padding: 15px;
+            background: #f9f9fb;
+            border-radius: 10px;
+            margin-bottom: 15px;
+            justify-content: center;
+        }
+
+        .mode-selection .radio-option {
+            padding: 10px 20px;
+            background: white;
+            border: 2px solid #d1d1d6;
+            border-radius: 8px;
+            transition: all 0.2s;
+        }
+
+        .mode-selection .radio-option:has(input:checked) {
+            border-color: #667eea;
+            background: #f0f0f8;
+        }
+
+        .mode-selection .radio-option span {
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .choice-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .choice-button {
+            flex: 1;
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .choice-button:hover {
+            background: #5568d3;
+        }
+
+        .choice-button.secondary {
+            background: #999;
+        }
+
+        .choice-button.secondary:hover {
+            background: #777;
+        }
     </style>
 </head>
 <body>
@@ -551,6 +610,18 @@
 
         <div class="input-area">
             <form class="input-form" id="upload-form">
+                <!-- Mode Selection -->
+                <div class="mode-selection">
+                    <label class="radio-option">
+                        <input type="radio" name="mode" value="evaluate" id="mode-evaluate" checked>
+                        <span>📊 Full Evaluation</span>
+                    </label>
+                    <label class="radio-option">
+                        <input type="radio" name="mode" value="apply-report" id="mode-apply-report">
+                        <span>📝 Apply from Report</span>
+                    </label>
+                </div>
+
                 <div class="file-upload-area" id="file-upload-area">
                     <div class="file-upload-icon">📄</div>
                     <div class="file-upload-text">
@@ -565,7 +636,24 @@
                     <button type="button" class="remove-file" id="remove-file">×</button>
                 </div>
 
-                <div class="options">
+                <!-- Report File Upload (only for apply-report mode) -->
+                <div id="report-upload-container" style="display: none;">
+                    <div class="file-upload-area" id="report-upload-area">
+                        <div class="file-upload-icon">📝</div>
+                        <div class="file-upload-text">
+                            <strong>Click to upload</strong> or drag and drop<br>
+                            Evaluation Report (.md)
+                        </div>
+                        <input type="file" id="report-input" accept=".md">
+                    </div>
+
+                    <div id="selected-report" class="selected-file" style="display: none;">
+                        <span class="selected-file-name" id="selected-report-name"></span>
+                        <button type="button" class="remove-file" id="remove-report">×</button>
+                    </div>
+                </div>
+
+                <div class="options" id="evaluation-options">
                     <div class="option">
                         <label>
                             <input type="checkbox" id="apply-feedback" name="apply_feedback">
@@ -912,29 +1000,241 @@
             selectedFileDiv.style.display = 'none';
         });
 
+        // Mode switching
+        const modeEvaluate = document.getElementById('mode-evaluate');
+        const modeApplyReport = document.getElementById('mode-apply-report');
+        const reportUploadContainer = document.getElementById('report-upload-container');
+        const evaluationOptions = document.getElementById('evaluation-options');
+        const submitButton = document.getElementById('submit-button');
+
+        function updateModeUI() {
+            if (modeApplyReport.checked) {
+                reportUploadContainer.style.display = 'block';
+                evaluationOptions.style.display = 'none';
+                submitButton.textContent = 'Upload Files';
+            } else {
+                reportUploadContainer.style.display = 'none';
+                evaluationOptions.style.display = 'grid';
+                submitButton.textContent = 'Start Evaluation';
+            }
+        }
+
+        modeEvaluate.addEventListener('change', updateModeUI);
+        modeApplyReport.addEventListener('change', updateModeUI);
+
+        // Report file upload handling
+        const reportUploadArea = document.getElementById('report-upload-area');
+        const reportInput = document.getElementById('report-input');
+        const selectedReportDiv = document.getElementById('selected-report');
+        const selectedReportName = document.getElementById('selected-report-name');
+        const removeReportBtn = document.getElementById('remove-report');
+
+        reportUploadArea.addEventListener('click', () => reportInput.click());
+
+        reportUploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            reportUploadArea.classList.add('active');
+        });
+
+        reportUploadArea.addEventListener('dragleave', () => {
+            reportUploadArea.classList.remove('active');
+        });
+
+        reportUploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            reportUploadArea.classList.remove('active');
+
+            const files = e.dataTransfer.files;
+            if (files.length > 0 && files[0].name.endsWith('.md')) {
+                reportInput.files = files;
+                selectedReportName.textContent = files[0].name;
+                reportUploadArea.style.display = 'none';
+                selectedReportDiv.style.display = 'flex';
+            }
+        });
+
+        reportInput.addEventListener('change', () => {
+            if (reportInput.files.length > 0) {
+                selectedReportName.textContent = reportInput.files[0].name;
+                reportUploadArea.style.display = 'none';
+                selectedReportDiv.style.display = 'flex';
+            }
+        });
+
+        removeReportBtn.addEventListener('click', () => {
+            reportInput.value = '';
+            reportUploadArea.style.display = 'block';
+            selectedReportDiv.style.display = 'none';
+        });
+
+        // Pending improvement request (for apply-from-report conversational flow)
+        let pendingImprovementRequest = null;
+
         // Form submission
         document.getElementById('upload-form').addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const formData = new FormData();
-            formData.append('pptx_file', fileInput.files[0]);
-            formData.append('apply_feedback', document.getElementById('apply-feedback').checked);
-            formData.append('threshold', document.getElementById('threshold').value);
-            formData.append('auto_apply', document.getElementById('auto-apply').checked);
-
-            // Disable submit button
             const submitBtn = document.getElementById('submit-button');
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = '<span class="loading"></span> Evaluating...';
 
-            // Add user message
-            addMessage('user', `Evaluating: ${fileInput.files[0].name}`);
+            // Check which mode we're in
+            if (modeApplyReport.checked) {
+                // Apply from report mode - start conversational flow
+                if (!fileInput.files[0] || !reportInput.files[0]) {
+                    alert('Please upload both PPTX and report files');
+                    return;
+                }
 
-            // Add typing indicator
+                // Store files for later use
+                pendingImprovementRequest = {
+                    pptxFile: fileInput.files[0],
+                    reportFile: reportInput.files[0]
+                };
+
+                // Disable form
+                submitBtn.disabled = true;
+
+                // Add user message
+                addMessage('user', `Apply improvements from report: ${fileInput.files[0].name} + ${reportInput.files[0].name}`);
+
+                // Ask first question: auto-apply or manual?
+                addTypingIndicator();
+                setTimeout(() => {
+                    removeTypingIndicator();
+                    askAutoApplyPreference();
+                }, 800);
+
+            } else {
+                // Full evaluation mode (existing flow)
+                const formData = new FormData();
+                formData.append('pptx_file', fileInput.files[0]);
+                formData.append('apply_feedback', document.getElementById('apply-feedback').checked);
+                formData.append('threshold', document.getElementById('threshold').value);
+                formData.append('auto_apply', document.getElementById('auto-apply').checked);
+                formData.append('improvement_scope', document.getElementById('improvement-scope').value);
+
+                // Disable submit button
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="loading"></span> Evaluating...';
+
+                // Add user message
+                addMessage('user', `Evaluating: ${fileInput.files[0].name}`);
+
+                // Add typing indicator
+                addTypingIndicator();
+
+                try {
+                    const response = await fetch('/api/evaluate', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const data = await response.json();
+
+                    if (response.ok) {
+                        currentEvalId = data.eval_id;
+                        startPolling();
+                    } else {
+                        removeTypingIndicator();
+                        addMessage('assistant', `❌ Error: ${data.error}`);
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Start Evaluation';
+                    }
+                } catch (error) {
+                    removeTypingIndicator();
+                    addMessage('assistant', `❌ Error: ${error.message}`);
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Start Evaluation';
+                }
+            }
+        });
+
+        // Conversational flow for apply-from-report
+        function askAutoApplyPreference() {
+            const chatContainer = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message assistant';
+            messageDiv.innerHTML = `
+                <div class="message-bubble">
+                    <p><strong>How would you like to apply improvements?</strong></p>
+                    <div class="choice-buttons">
+                        <button class="choice-button" onclick="handleAutoApplyChoice(true)">
+                            ✨ Auto-Apply All
+                        </button>
+                        <button class="choice-button secondary" onclick="handleAutoApplyChoice(false)">
+                            👀 Review Each
+                        </button>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function handleAutoApplyChoice(autoApply) {
+            // Store choice
+            pendingImprovementRequest.autoApply = autoApply;
+
+            // Add user response
+            addMessage('user', autoApply ? 'Auto-apply all improvements' : 'Review each improvement');
+
+            // Ask next question: improvement scope
             addTypingIndicator();
+            setTimeout(() => {
+                removeTypingIndicator();
+                askImprovementScope();
+            }, 800);
+        }
 
+        function askImprovementScope() {
+            const chatContainer = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message assistant';
+            messageDiv.innerHTML = `
+                <div class="message-bubble">
+                    <p><strong>What should I improve?</strong></p>
+                    <div class="choice-buttons">
+                        <button class="choice-button" onclick="handleScopeChoice('both')">
+                            📝 Both Content & Notes
+                        </button>
+                        <button class="choice-button" onclick="handleScopeChoice('content')">
+                            📊 Content Only
+                        </button>
+                        <button class="choice-button" onclick="handleScopeChoice('notes')">
+                            🗒️ Notes Only
+                        </button>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function handleScopeChoice(scope) {
+            // Store choice
+            pendingImprovementRequest.improvementScope = scope;
+
+            // Add user response
+            const scopeText = scope === 'both' ? 'Both content and notes' :
+                            scope === 'content' ? 'Content only' : 'Notes only';
+            addMessage('user', scopeText);
+
+            // Now we have all the info, start the improvement process
+            addTypingIndicator();
+            setTimeout(() => {
+                applyImprovementsFromReport();
+            }, 500);
+        }
+
+        async function applyImprovementsFromReport() {
             try {
-                const response = await fetch('/api/evaluate', {
+                const formData = new FormData();
+                formData.append('pptx_file', pendingImprovementRequest.pptxFile);
+                formData.append('report_file', pendingImprovementRequest.reportFile);
+                formData.append('auto_apply', pendingImprovementRequest.autoApply);
+                formData.append('improvement_scope', pendingImprovementRequest.improvementScope);
+                formData.append('threshold', 7.0);
+
+                const response = await fetch('/api/apply-from-report', {
                     method: 'POST',
                     body: formData
                 });
@@ -947,16 +1247,18 @@
                 } else {
                     removeTypingIndicator();
                     addMessage('assistant', `❌ Error: ${data.error}`);
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Start Evaluation';
+                    document.getElementById('submit-button').disabled = false;
                 }
             } catch (error) {
                 removeTypingIndicator();
                 addMessage('assistant', `❌ Error: ${error.message}`);
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Start Evaluation';
+                document.getElementById('submit-button').disabled = false;
             }
-        });
+        }
+
+        // Make functions global so onclick handlers can access them
+        window.handleAutoApplyChoice = handleAutoApplyChoice;
+        window.handleScopeChoice = handleScopeChoice;
 
         function addMessage(type, content) {
             const chatContainer = document.getElementById('chat-container');
