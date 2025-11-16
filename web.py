@@ -51,6 +51,9 @@ evaluations = {}
 # Store session configurations (in production, use Redis or database)
 session_configs = {}
 
+# Store conversation states (in production, use Redis or database)
+conversation_states = {}
+
 
 def allowed_file(filename, allowed_extensions):
     """Check if file extension is allowed."""
@@ -146,9 +149,45 @@ def update_config():
 
 @app.route('/api/models/openai', methods=['GET'])
 def get_openai_models():
-    """Get available OpenAI models."""
+    """Get available OpenAI models from the API."""
     try:
-        # List of commonly used OpenAI models for chat completion
+        config = get_session_config()
+        api_key = config.get("openai_api_key")
+
+        if not api_key:
+            # Return default models if no API key
+            models = [
+                {"id": "gpt-4o", "name": "GPT-4o (Latest)"},
+                {"id": "gpt-4o-mini", "name": "GPT-4o Mini (Recommended)"},
+                {"id": "gpt-4-turbo", "name": "GPT-4 Turbo"},
+                {"id": "gpt-4", "name": "GPT-4"},
+                {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo"},
+            ]
+            return jsonify({"models": models})
+
+        # Fetch real models from OpenAI API
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key)
+
+        # Get all models
+        all_models = client.models.list()
+
+        # Filter for chat models (gpt- prefix)
+        chat_models = []
+        for model in all_models.data:
+            model_id = model.id
+            if model_id.startswith('gpt-'):
+                # Create friendly name
+                name = model_id.replace('-', ' ').title()
+                chat_models.append({"id": model_id, "name": name})
+
+        # Sort by id (newer models typically have higher names)
+        chat_models.sort(key=lambda x: x['id'], reverse=True)
+
+        return jsonify({"models": chat_models})
+    except Exception as e:
+        logger.error(f"Failed to get OpenAI models: {e}", exc_info=True)
+        # Return default models on error
         models = [
             {"id": "gpt-4o", "name": "GPT-4o (Latest)"},
             {"id": "gpt-4o-mini", "name": "GPT-4o Mini (Recommended)"},
@@ -157,9 +196,6 @@ def get_openai_models():
             {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo"},
         ]
         return jsonify({"models": models})
-    except Exception as e:
-        logger.error(f"Failed to get OpenAI models: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/api/models/ollama', methods=['GET'])
@@ -187,6 +223,171 @@ def get_ollama_models():
     except Exception as e:
         logger.error(f"Failed to get Ollama models: {e}", exc_info=True)
         return jsonify({"models": [], "error": str(e)})
+
+
+@app.route('/api/message', methods=['POST'])
+def handle_message():
+    """Handle conversational messages from the user."""
+    try:
+        data = request.json
+        message = data.get('message', '').strip().lower()
+        session_id = get_session_id()
+
+        # Get or create conversation state
+        if session_id not in conversation_states:
+            conversation_states[session_id] = {
+                "step": "initial",
+                "pptx_file": None,
+                "report_file": None,
+                "mode": None,
+                "auto_apply": None,
+                "improvement_scope": None,
+                "threshold": 7.0,
+            }
+
+        state = conversation_states[session_id]
+        response = {"messages": []}
+
+        # Parse message based on current step
+        if state["step"] == "initial":
+            # User wants to start something
+            if any(word in message for word in ["evaluate", "analysis", "analyze", "check", "review"]):
+                state["mode"] = "evaluate"
+                state["step"] = "waiting_pptx"
+                response["messages"].append({
+                    "type": "assistant",
+                    "content": "Great! I'll help you evaluate your presentation. **Please upload your PowerPoint (.pptx) file.**"
+                })
+                response["show_upload"] = "pptx"
+
+            elif any(word in message for word in ["apply", "improve", "report", "feedback"]):
+                state["mode"] = "apply_report"
+                state["step"] = "waiting_pptx_report"
+                response["messages"].append({
+                    "type": "assistant",
+                    "content": "I'll help you apply improvements from an existing report. **Please upload:**\n\n1. Your PowerPoint (.pptx) file\n2. The evaluation report (.md) file"
+                })
+                response["show_upload"] = "both"
+
+            else:
+                response["messages"].append({
+                    "type": "assistant",
+                    "content": "I can help you:\n\n• **Evaluate** a presentation - Full analysis with KPIs and feedback\n• **Apply improvements** from an existing report\n\nWhat would you like to do?"
+                })
+
+        elif state["step"] == "ask_apply_improvements":
+            # After evaluation, ask if they want to apply improvements
+            if any(word in message for word in ["yes", "sure", "okay", "apply", "improve"]):
+                state["step"] = "ask_auto_apply"
+                response["messages"].append({
+                    "type": "assistant",
+                    "content": "Would you like me to **auto-apply** all improvements, or would you prefer to **review each** one?"
+                })
+            else:
+                response["messages"].append({
+                    "type": "assistant",
+                    "content": "No problem! Your evaluation report is ready for download. Is there anything else I can help you with?"
+                })
+                state["step"] = "initial"
+
+        elif state["step"] == "ask_auto_apply":
+            if any(word in message for word in ["auto", "all", "automatic", "yes"]):
+                state["auto_apply"] = True
+            else:
+                state["auto_apply"] = False
+
+            state["step"] = "ask_scope"
+            response["messages"].append({
+                "type": "assistant",
+                "content": "What should I improve?\n\n• **Both** - slide content and speaker notes\n• **Content** - only slide content\n• **Notes** - only speaker notes"
+            })
+
+        elif state["step"] == "ask_scope":
+            if "both" in message:
+                state["improvement_scope"] = "both"
+            elif "content" in message or "slide" in message:
+                state["improvement_scope"] = "content"
+            elif "note" in message:
+                state["improvement_scope"] = "notes"
+            else:
+                state["improvement_scope"] = "both"  # Default
+
+            # Start applying improvements
+            response["action"] = "start_improvement"
+            response["params"] = {
+                "auto_apply": state["auto_apply"],
+                "improvement_scope": state["improvement_scope"],
+                "threshold": state["threshold"],
+            }
+            state["step"] = "processing"
+
+        return jsonify(response)
+
+    except Exception as e:
+        logger.error(f"Error handling message: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/upload', methods=['POST'])
+def handle_upload():
+    """Handle file uploads in conversational mode."""
+    try:
+        session_id = get_session_id()
+
+        if session_id not in conversation_states:
+            return jsonify({"error": "No active conversation"}), 400
+
+        state = conversation_states[session_id]
+        response = {"messages": []}
+
+        # Handle PPTX upload
+        if 'pptx_file' in request.files:
+            pptx_file = request.files['pptx_file']
+            if pptx_file.filename and allowed_file(pptx_file.filename, {'pptx'}):
+                # Save file
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                filename = secure_filename(pptx_file.filename)
+                unique_filename = f"{timestamp}_{filename}"
+                filepath = Path(app.config['UPLOAD_FOLDER']) / unique_filename
+                pptx_file.save(str(filepath))
+
+                state["pptx_file"] = str(filepath)
+                state["pptx_filename"] = filename
+
+        # Handle report upload
+        if 'report_file' in request.files:
+            report_file = request.files['report_file']
+            if report_file.filename and allowed_file(report_file.filename, {'md'}):
+                # Save file
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                filename = secure_filename(report_file.filename)
+                unique_filename = f"{timestamp}_{filename}"
+                filepath = Path(app.config['UPLOAD_FOLDER']) / unique_filename
+                report_file.save(str(filepath))
+
+                state["report_file"] = str(filepath)
+                state["report_filename"] = filename
+
+        # Check if we have what we need
+        if state["mode"] == "evaluate" and state["pptx_file"]:
+            response["messages"].append({
+                "type": "assistant",
+                "content": f"Perfect! I've received **{state['pptx_filename']}**.\n\nWould you like me to apply improvements automatically, or just provide the evaluation report?"
+            })
+            state["step"] = "ask_if_apply"
+
+        elif state["mode"] == "apply_report" and state["pptx_file"] and state["report_file"]:
+            response["messages"].append({
+                "type": "assistant",
+                "content": f"Great! I've received:\n• **{state['pptx_filename']}**\n• **{state['report_filename']}**\n\nWould you like me to **auto-apply** all improvements, or **review each** one?"
+            })
+            state["step"] = "ask_auto_apply"
+
+        return jsonify(response)
+
+    except Exception as e:
+        logger.error(f"Error handling upload: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/api/apply-from-report', methods=['POST'])
