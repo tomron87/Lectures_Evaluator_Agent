@@ -25,7 +25,7 @@ try:
 except ImportError:
     pass  # python-dotenv is optional
 
-from src.workflow import run_evaluation, visualize_workflow
+from src.workflow import run_evaluation, visualize_workflow, apply_improvements_from_report
 
 
 def setup_logging(verbose: bool = False):
@@ -151,6 +151,15 @@ Examples:
   # Run with verbose logging
   python main.py --pptx-path my_lecture.pptx --verbose
 
+  # Evaluate and apply improvements with approval prompts
+  python main.py --pptx-path my_lecture.pptx --apply-feedback --threshold 7
+
+  # Auto-apply all improvements (no prompts)
+  python main.py --pptx-path my_lecture.pptx --apply-feedback --auto-apply
+
+  # Apply improvements from existing report
+  python main.py --pptx-path my_lecture.pptx --apply-from-report evaluation.md --threshold 6
+
 Environment Variables:
   LLM_PROVIDER      LLM provider: 'openai' or 'ollama' (default: openai)
 
@@ -269,6 +278,50 @@ For more information, see README.md
     if args.auto_apply and not args.apply_feedback and not args.apply_from_report:
         logger.error("--auto-apply requires either --apply-feedback or --apply-from-report")
         sys.exit(1)
+
+    if args.apply_from_report and args.apply_feedback:
+        logger.error("Cannot use both --apply-from-report and --apply-feedback")
+        sys.exit(1)
+
+    # Handle apply-from-report mode
+    if args.apply_from_report:
+        # Validate report file exists
+        report_path = Path(args.apply_from_report)
+        if not report_path.exists():
+            logger.error(f"Report file not found: {args.apply_from_report}")
+            sys.exit(1)
+
+        try:
+            result = apply_improvements_from_report(
+                pptx_path=str(pptx_path),
+                report_path=str(report_path),
+                threshold=args.threshold,
+                auto_apply=args.auto_apply,
+            )
+
+            # Display summary
+            print()
+            print("=" * 80)
+            print("IMPROVEMENTS APPLIED FROM REPORT")
+            print("=" * 80)
+            print(f"✓ Improved presentation saved to: {result.get('improved_pptx_path')}")
+            print(f"  - Slides improved: {result.get('improvements_applied', 0)}")
+            print(f"  - Improvements rejected: {result.get('improvements_rejected', 0)}")
+            print(f"  - Slides skipped: {result.get('improvements_skipped', 0)}")
+            print(f"  - Errors: {result.get('improvement_errors', 0)}")
+            print()
+            print(f"Token Usage:")
+            print(f"  - Input:  {result.get('total_input_tokens', 0):,}")
+            print(f"  - Output: {result.get('total_output_tokens', 0):,}")
+            print(f"  - Total:  {result.get('total_tokens', 0):,}")
+            print()
+
+            sys.exit(0)
+
+        except Exception as e:
+            logger.error(f"Failed to apply improvements from report: {e}", exc_info=args.verbose)
+            print(f"\nERROR: {e}", file=sys.stderr)
+            sys.exit(1)
 
     # Run the evaluation workflow
     try:

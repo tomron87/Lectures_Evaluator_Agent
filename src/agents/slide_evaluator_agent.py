@@ -85,6 +85,9 @@ def slide_evaluator_node(state: EvaluationState) -> Dict[str, Any]:
             "slide_evaluations": slide_evaluations,
             "llm_provider": llm_client.provider,
             "llm_model": llm_client.model,
+            "total_input_tokens": state.get("total_input_tokens", 0),
+            "total_output_tokens": state.get("total_output_tokens", 0),
+            "total_tokens": state.get("total_tokens", 0),
         }
 
     except Exception as e:

@@ -178,6 +178,115 @@ def run_evaluation(
         raise
 
 
+def apply_improvements_from_report(
+    pptx_path: str,
+    report_path: str,
+    threshold: float = 7.0,
+    auto_apply: bool = False,
+) -> Dict[str, Any]:
+    """
+    Apply improvements to a presentation using an existing evaluation report.
+
+    Args:
+        pptx_path: Path to the PowerPoint file
+        report_path: Path to the markdown evaluation report
+        threshold: Score threshold for improvements (default: 7.0)
+        auto_apply: If True, automatically apply all improvements without approval
+
+    Returns:
+        Dictionary with improvement results
+
+    Raises:
+        Exception: If loading or applying improvements fails
+    """
+    logger.info("=" * 80)
+    logger.info("APPLYING IMPROVEMENTS FROM REPORT")
+    logger.info("=" * 80)
+    logger.info(f"PPTX file: {pptx_path}")
+    logger.info(f"Report file: {report_path}")
+    logger.info(f"Threshold: {threshold}")
+    logger.info(f"Auto-apply: {auto_apply}")
+    logger.info("")
+
+    try:
+        # Parse the report to extract evaluations
+        from .report_parser import ReportParser
+
+        parser = ReportParser(report_path)
+        evaluations = parser.parse_slide_evaluations()
+
+        if not evaluations:
+            raise Exception("No slide evaluations found in report")
+
+        logger.info(f"Loaded {len(evaluations)} slide evaluations from report")
+
+        # Load slides from PPTX
+        from .pptx_loader import PPTXLoader
+
+        pptx_loader = PPTXLoader(pptx_path)
+        slides = pptx_loader.extract_slides()
+
+        logger.info(f"Loaded {len(slides)} slides from PPTX")
+
+        # Create state for token tracking
+        state = {
+            "total_input_tokens": 0,
+            "total_output_tokens": 0,
+            "total_tokens": 0,
+        }
+
+        # Apply improvements
+        from .improvement_applicator import ImprovementApplicator
+
+        applicator = ImprovementApplicator(
+            pptx_path=pptx_path,
+            slides=slides,
+            evaluations=evaluations,
+            threshold=threshold,
+            auto_apply=auto_apply,
+            state=state,
+        )
+
+        improved_pptx_path = applicator.process_slides()
+
+        # Return results
+        result = {
+            "improved_pptx_path": improved_pptx_path,
+            "improvements_applied": applicator.improvements_applied,
+            "improvements_rejected": applicator.improvements_rejected,
+            "improvements_skipped": applicator.improvements_skipped,
+            "improvement_errors": applicator.errors,
+            "total_input_tokens": state.get("total_input_tokens", 0),
+            "total_output_tokens": state.get("total_output_tokens", 0),
+            "total_tokens": state.get("total_tokens", 0),
+        }
+
+        logger.info("")
+        logger.info("=" * 80)
+        logger.info("IMPROVEMENTS APPLIED SUCCESSFULLY")
+        logger.info("=" * 80)
+        logger.info(f"Improved file: {improved_pptx_path}")
+        logger.info(f"Slides improved: {applicator.improvements_applied}")
+        logger.info(f"Improvements rejected: {applicator.improvements_rejected}")
+        logger.info(f"Slides skipped: {applicator.improvements_skipped}")
+        logger.info(f"Errors: {applicator.errors}")
+        logger.info("")
+        logger.info("Token Usage:")
+        logger.info(f"  Input tokens:  {state.get('total_input_tokens', 0):,}")
+        logger.info(f"  Output tokens: {state.get('total_output_tokens', 0):,}")
+        logger.info(f"  Total tokens:  {state.get('total_tokens', 0):,}")
+        logger.info("")
+
+        return result
+
+    except Exception as e:
+        logger.error("=" * 80)
+        logger.error("FAILED TO APPLY IMPROVEMENTS FROM REPORT")
+        logger.error("=" * 80)
+        logger.error(f"Error: {e}", exc_info=True)
+        raise
+
+
 def visualize_workflow() -> str:
     """
     Generate a visual representation of the workflow (if supported).

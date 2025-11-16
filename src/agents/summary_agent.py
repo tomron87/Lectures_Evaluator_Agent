@@ -86,6 +86,9 @@ def summary_node(state: EvaluationState) -> Dict[str, Any]:
         return {
             "overall_summary": overall_summary,
             "presentation_evaluation": presentation_evaluation,
+            "total_input_tokens": state.get("total_input_tokens", 0),
+            "total_output_tokens": state.get("total_output_tokens", 0),
+            "total_tokens": state.get("total_tokens", 0),
         }
 
     except Exception as e:
